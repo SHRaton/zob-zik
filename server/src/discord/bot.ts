@@ -45,7 +45,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.commandName === 'site') {
     const embed = new EmbedBuilder()
       .setColor(0xd9bf8c)
-      .setTitle('ZOB ZIK')
+      .setTitle('ZOBZIK')
       .setURL(config.siteUrl)
       .setDescription(
         'Connecte-toi avec Discord pour ajouter des sons, gérer la file d’attente et les playlists du serveur.',

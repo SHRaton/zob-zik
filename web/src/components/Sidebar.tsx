@@ -16,7 +16,7 @@ export function Logo() {
       <span className="logo-mark" aria-hidden>
         <span />
       </span>
-      <span className="logo-text">ZOB ZIK</span>
+      <span className="logo-text">ZOBZIK</span>
     </div>
   );
 }

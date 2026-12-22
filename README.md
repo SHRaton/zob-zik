@@ -1,4 +1,4 @@
-# ZOB ZIK
+# ZOBZIK
 
 Bot Discord de musique piloté depuis un site web. On se connecte avec son compte Discord, puis on gère la file d'attente, les playlists partagées et la lecture (pause, suivant, aléatoire, boucle, volume…). Le bot joue tout dans le salon vocal.
 
