@@ -33,4 +33,10 @@ export const config = {
   ffmpegPath: process.env.FFMPEG_PATH ?? 'ffmpeg',
   ytdlpCookies: process.env.YTDLP_COOKIES || undefined,
   idleLeaveMinutes: Number(process.env.IDLE_LEAVE_MINUTES ?? 5),
+  /** URL publique du site, donnée par /site. Par défaut : la première URL non locale de FRONTEND_URLS. */
+  siteUrl:
+    process.env.SITE_URL ||
+    frontendUrls.find((u) => !/localhost|127\.0\.0\.1/.test(u)) ||
+    frontendUrls[0] ||
+    'http://localhost:5173',
 };

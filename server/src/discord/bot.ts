@@ -1,12 +1,61 @@
-import { Client, Events, GatewayIntentBits, PermissionFlagsBits, type VoiceBasedChannel } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  Client,
+  EmbedBuilder,
+  Events,
+  GatewayIntentBits,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+  type Guild,
+  type VoiceBasedChannel,
+} from 'discord.js';
+import { config } from '../config.js';
 import { players } from '../player/manager.js';
 
 export const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
 });
 
-client.once(Events.ClientReady, (c) => {
+// ---------- Commandes slash ----------
+
+const commands = [
+  new SlashCommandBuilder().setName('site').setDescription('Donne le lien du site pour gérer la musique'),
+].map((c) => c.toJSON());
+
+async function registerCommands(guild: Guild): Promise<void> {
+  try {
+    // Commandes par serveur : disponibles immédiatement (les globales peuvent mettre du temps).
+    await guild.commands.set(commands);
+  } catch (err) {
+    console.warn(`Impossible d'enregistrer les commandes sur ${guild.name} :`, (err as Error).message);
+  }
+}
+
+client.once(Events.ClientReady, async (c) => {
   console.log(`🎵 Bot connecté en tant que ${c.user.tag} sur ${c.guilds.cache.size} serveur(s).`);
+  await Promise.all(c.guilds.cache.map(registerCommands));
+});
+
+client.on(Events.GuildCreate, (guild) => void registerCommands(guild));
+
+client.on(Events.InteractionCreate, async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName === 'site') {
+    const embed = new EmbedBuilder()
+      .setColor(0xd9bf8c)
+      .setTitle('ZOB ZIK')
+      .setURL(config.siteUrl)
+      .setDescription(
+        'Connecte-toi avec Discord pour ajouter des sons, gérer la file d’attente et les playlists du serveur.',
+      );
+    const button = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Ouvrir le site').setURL(config.siteUrl);
+    await interaction.reply({
+      embeds: [embed],
+      components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)],
+    });
+  }
 });
 
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
