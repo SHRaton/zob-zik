@@ -1,0 +1,170 @@
+import { Disc3, ListX, Play, Trash2, Unplug } from 'lucide-react';
+import { SortableList } from '../components/SortableList';
+import { Avatar, EmptyState } from '../components/ui';
+import { formatLongDuration, formatTime, plural } from '../lib/format';
+import { href } from '../lib/router';
+import { usePlaybackPosition, useStore } from '../lib/store';
+import type { QueueItem } from '../lib/types';
+
+export function NowPlayingPage() {
+  const { player, action, patchPlayer } = useStore();
+  const position = usePlaybackPosition(player);
+  const current = player?.current ?? null;
+  const queue = player?.queue ?? [];
+  const run = (name: string, body?: unknown) => void action(name, body).catch(() => {});
+
+  const upcoming = queue.filter((_, i) => i > (player?.index ?? -1));
+  const remaining = upcoming.reduce((s, q) => s + q.track.duration, 0);
+
+  function move(from: number, to: number) {
+    const item = queue[from];
+    if (!item) return;
+    patchPlayer((p) => {
+      const q = [...p.queue];
+      const [moved] = q.splice(from, 1);
+      q.splice(to, 0, moved!);
+      const curUid = p.queue[p.index]?.uid;
+      return { ...p, queue: q, index: curUid ? q.findIndex((x) => x.uid === curUid) : p.index };
+    });
+    run('move', { uid: item.uid, toIndex: to });
+  }
+
+  return (
+    <div className="page now-page">
+      <section className="now-hero">
+        <div className={`now-art ${player?.status === 'playing' ? 'spinning' : ''}`}>
+          {current?.track.thumbnail ? (
+            <img src={current.track.thumbnail} alt="" referrerPolicy="no-referrer" />
+          ) : (
+            <div className="now-art-empty">
+              <Disc3 size={72} strokeWidth={1} />
+            </div>
+          )}
+        </div>
+        <div className="now-info">
+          <span className="eyebrow">
+            {current ? (player?.source ? `Playlist · ${player.source.name}` : 'En lecture') : 'Silence'}
+          </span>
+          <h1 className="now-title">{current?.track.title ?? 'Rien ne joue pour le moment'}</h1>
+          {current ? (
+            <>
+              <p className="now-author">{current.track.author}</p>
+              <div className="now-meta">
+                <span className="user-chip">
+                  <Avatar user={current.requestedBy} size={20} /> Ajouté par {current.requestedBy.name}
+                </span>
+                <span className="muted">
+                  {formatTime(position)} / {current.track.duration ? formatTime(current.track.duration) : 'Live'}
+                </span>
+                <a className="link" href={current.track.url} target="_blank" rel="noreferrer">
+                  Ouvrir sur YouTube
+                </a>
+              </div>
+            </>
+          ) : (
+            <p className="muted">
+              Rejoins un salon vocal sur Discord, puis <a className="link" href={href({ name: 'search' })}>ajoute un titre</a> ou lance une{' '}
+              <a className="link" href={href({ name: 'playlists' })}>playlist</a>.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>File d’attente</h2>
+            <p className="muted">
+              {upcoming.length > 0
+                ? `${plural(upcoming.length, 'titre', 'titres')} à venir · ${formatLongDuration(remaining)}`
+                : 'Aucun titre à venir'}
+            </p>
+          </div>
+          <div className="row">
+            <button className="btn ghost" disabled={queue.length === 0} onClick={() => run('clear')}>
+              <ListX size={16} /> Vider
+            </button>
+            {player?.connected && (
+              <button className="btn ghost" onClick={() => run('stop')} title="Arrêter et déconnecter le bot">
+                <Unplug size={16} /> Déconnecter
+              </button>
+            )}
+          </div>
+        </div>
+
+        {queue.length === 0 ? (
+          <EmptyState icon={<Disc3 size={28} />} title="La file est vide">
+            Les titres ajoutés depuis la recherche ou une playlist apparaîtront ici.
+          </EmptyState>
+        ) : (
+          <div className="queue-list">
+            <SortableList
+              items={queue}
+              getId={(q) => q.uid}
+              onMove={move}
+              render={(item, i, handle) => (
+                <QueueRow
+                  item={item}
+                  index={i}
+                  state={i < (player?.index ?? 0) ? 'past' : i === player?.index && current ? 'current' : 'upcoming'}
+                  playing={player?.status === 'playing'}
+                  handle={handle}
+                  onPlay={() => run('jump', { uid: item.uid })}
+                  onRemove={() => run('remove', { uid: item.uid })}
+                />
+              )}
+            />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function QueueRow({
+  item,
+  index,
+  state,
+  playing,
+  handle,
+  onPlay,
+  onRemove,
+}: {
+  item: QueueItem;
+  index: number;
+  state: 'past' | 'current' | 'upcoming';
+  playing: boolean;
+  handle: React.ReactNode;
+  onPlay: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className={`track-row queue-row ${state}`}>
+      {handle}
+      <span className="track-index">
+        {state === 'current' ? <span className={`eq ${playing ? 'on' : ''}`}><i /><i /><i /></span> : index + 1}
+      </span>
+      <button className="track-thumb" onClick={onPlay} aria-label={`Lire ${item.track.title}`}>
+        {item.track.thumbnail ? <img src={item.track.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
+        <span className="track-thumb-play">
+          <Play size={16} fill="currentColor" />
+        </span>
+      </button>
+      <div className="track-main">
+        <div className="track-title" title={item.track.title}>
+          {item.track.title}
+        </div>
+        <div className="track-sub">{item.track.author}</div>
+      </div>
+      <span className="track-by" title={`Ajouté par ${item.requestedBy.name}`}>
+        <Avatar user={item.requestedBy} size={22} />
+      </span>
+      <span className="track-duration">{item.track.duration ? formatTime(item.track.duration) : 'Live'}</span>
+      <div className="track-actions">
+        <button className="icon-btn" onClick={onRemove} aria-label="Retirer de la file" title="Retirer de la file">
+          <Trash2 size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
