@@ -1,4 +1,4 @@
-import { ListEnd, ListPlus, ListStart, MoreHorizontal, Play, Plus } from 'lucide-react';
+import { Heart, ListEnd, ListPlus, ListStart, MoreHorizontal, Play, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatTime } from '../lib/format';
 import { useStore } from '../lib/store';
@@ -53,6 +53,22 @@ export function Menu({ items, label = 'Plus d’actions' }: { items: MenuItem[];
   );
 }
 
+export function FavoriteButton({ track, size = 18 }: { track: TrackInfo; size?: number }) {
+  const { isFavorite, toggleFavorite } = useStore();
+  const on = isFavorite(track.url);
+  return (
+    <button
+      className={`icon-btn fav-btn ${on ? 'on' : ''}`}
+      aria-pressed={on}
+      aria-label={on ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+      title={on ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+      onClick={() => void toggleFavorite(track)}
+    >
+      <Heart size={size} fill={on ? 'currentColor' : 'none'} />
+    </button>
+  );
+}
+
 /** Actions standard sur un titre : lire, file d'attente, playlist. */
 export function useTrackMenu() {
   const { addTracks } = useStore();
@@ -85,6 +101,7 @@ export function TrackResult({ track, index }: { track: TrackInfo; index?: number
       </div>
       <span className="track-duration">{track.duration ? formatTime(track.duration) : 'Live'}</span>
       <div className="track-actions">
+        <FavoriteButton track={track} />
         <button className="icon-btn" title="Ajouter à la file" aria-label="Ajouter à la file" onClick={() => void addTracks([track], 'queue').catch(() => {})}>
           <Plus size={18} />
         </button>

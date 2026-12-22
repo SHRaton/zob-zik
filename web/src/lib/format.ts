@@ -37,3 +37,37 @@ export function plural(n: number, one: string, many: string): string {
 export function looksLikeUrl(value: string): boolean {
   return /^https?:\/\//i.test(value.trim());
 }
+
+/** Même logique que le serveur : l'ID YouTube quand c'est possible, sinon l'URL normalisée. */
+export function trackKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    if (host === 'youtu.be') return `yt:${u.pathname.slice(1)}`;
+    if (host === 'youtube.com') {
+      const v = u.searchParams.get('v');
+      if (v) return `yt:${v}`;
+      const m = u.pathname.match(/^\/(shorts|live|embed)\/([\w-]+)/);
+      if (m) return `yt:${m[2]}`;
+    }
+    return `${host}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return url;
+  }
+}
+
+export function shuffled<T>(list: T[]): T[] {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
+  }
+  return arr;
+}
+
+export function addResultMessage(added: number, skipped: number, target?: string): string {
+  const where = target ? ` à « ${target} »` : '';
+  if (added === 0) return skipped > 1 ? `Ces ${skipped} titres sont déjà dans la playlist` : 'Ce titre est déjà dans la playlist';
+  const base = added > 1 ? `${added} titres ajoutés${where}` : `1 titre ajouté${where}`;
+  return skipped > 0 ? `${base} (${skipped} doublon${skipped > 1 ? 's' : ''} ignoré${skipped > 1 ? 's' : ''})` : base;
+}

@@ -30,3 +30,21 @@ export function avatarUrl(id: string, avatarHash: string | null | undefined): st
   const index = Number((BigInt(id) >> 22n) % 6n);
   return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
 }
+
+/** Clé d'identité d'un titre : l'ID YouTube quand c'est possible, sinon l'URL normalisée. */
+export function trackKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    if (host === 'youtu.be') return `yt:${u.pathname.slice(1)}`;
+    if (host === 'youtube.com') {
+      const v = u.searchParams.get('v');
+      if (v) return `yt:${v}`;
+      const m = u.pathname.match(/^\/(shorts|live|embed)\/([\w-]+)/);
+      if (m) return `yt:${m[2]}`;
+    }
+    return `${host}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return url;
+  }
+}

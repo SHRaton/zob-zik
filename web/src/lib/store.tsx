@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { io, type Socket } from 'socket.io-client';
 import { API_URL, api, getToken } from './api';
 import { errorMessage, useToast } from './toast';
-import type { AddMode, Guild, PlayerState, TrackInfo } from './types';
+import { trackKey } from './format';
+import type { AddMode, Favorite, Guild, PlayerState, Presence, TrackInfo } from './types';
 
 const GUILD_KEY = 'zz_guild';
 
@@ -19,6 +20,10 @@ interface StoreValue {
   playPlaylist: (playlistId: number, opts: { shuffle?: boolean; mode?: 'replace' | 'queue' }) => Promise<void>;
   /** Mise à jour locale optimiste (ex. drag & drop). */
   patchPlayer: (fn: (p: PlayerState) => PlayerState) => void;
+  presence: Presence;
+  favorites: Favorite[] | null;
+  isFavorite: (url: string) => boolean;
+  toggleFavorite: (track: TrackInfo) => Promise<void>;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -39,6 +44,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [playlistsVersion, setPlaylistsVersion] = useState(0);
+  const [presence, setPresence] = useState<Presence>({ listeners: [], viewers: [] });
+  const [favorites, setFavorites] = useState<Favorite[] | null>(null);
+
+  // Favoris (personnels)
+  useEffect(() => {
+    api<Favorite[]>('/favorites')
+      .then(setFavorites)
+      .catch(() => setFavorites([]));
+  }, []);
+
+  const favoriteKeys = useMemo(() => new Set(favorites?.map((f) => f.key)), [favorites]);
+  const isFavorite = useCallback((url: string) => favoriteKeys.has(trackKey(url)), [favoriteKeys]);
+
+  const toggleFavorite = useCallback(
+    async (track: TrackInfo) => {
+      const key = trackKey(track.url);
+      const wasFavorite = favoriteKeys.has(key);
+      // Optimiste
+      setFavorites((list) =>
+        wasFavorite
+          ? (list ?? []).filter((f) => f.key !== key)
+          : [{ ...track, key, addedAt: Date.now() }, ...(list ?? [])],
+      );
+      try {
+        const {url, title, author, duration, thumbnail} = track;
+        setFavorites(
+          wasFavorite
+            ? await api<Favorite[]>(`/favorites/${encodeURIComponent(key)}`, { method: 'DELETE' })
+            : await api<Favorite[]>('/favorites', { body: { track: { url, title, author, duration, thumbnail } } }),
+        );
+      } catch (e) {
+        toast(errorMessage(e), 'error');
+        api<Favorite[]>('/favorites').then(setFavorites).catch(() => {});
+      }
+    },
+    [favoriteKeys, toast],
+  );
 
   // Liste des serveurs
   useEffect(() => {
@@ -58,6 +100,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const selectGuild = useCallback((id: string) => {
     setGuildId(id);
     setPlayer(null);
+    setPresence({ listeners: [], viewers: [] });
     try {
       localStorage.setItem(GUILD_KEY, id);
     } catch {
@@ -73,6 +116,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     s.on('player:state', (state: PlayerState) => setPlayer({ ...state, receivedAt: Date.now() }));
     s.on('player:notice', ({ message }: { message: string }) => toast(message, 'info'));
     s.on('playlists:changed', () => setPlaylistsVersion((v) => v + 1));
+    s.on('presence', (p: Presence) => setPresence(p));
     setSocket(s);
     return () => {
       s.disconnect();
@@ -137,6 +181,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     addTracks,
     playPlaylist,
     patchPlayer,
+    presence,
+    favorites,
+    isFavorite,
+    toggleFavorite,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

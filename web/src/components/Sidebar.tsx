@@ -1,13 +1,15 @@
-import { ChevronsUpDown, Disc3, ListMusic, LogOut, Search } from 'lucide-react';
+import { ChevronsUpDown, Disc3, Heart, ListMusic, LogOut, Search } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { href, type Route } from '../lib/router';
 import { useStore } from '../lib/store';
+import { AvatarStack } from './Presence';
 import { Avatar } from './ui';
 
 const nav: { route: Route; label: string; icon: typeof Disc3; match: Route['name'][] }[] = [
   { route: { name: 'now' }, label: 'En cours', icon: Disc3, match: ['now'] },
   { route: { name: 'search' }, label: 'Ajouter', icon: Search, match: ['search'] },
   { route: { name: 'playlists' }, label: 'Playlists', icon: ListMusic, match: ['playlists', 'playlist'] },
+  { route: { name: 'favorites' }, label: 'Favoris', icon: Heart, match: ['favorites'] },
 ];
 
 export function Logo() {
@@ -23,7 +25,7 @@ export function Logo() {
 
 export function Sidebar({ route }: { route: Route }) {
   const { user, logout } = useAuth();
-  const { guilds, guild, selectGuild, player, socketConnected } = useStore();
+  const { guilds, guild, selectGuild, player, socketConnected, presence } = useStore();
 
   return (
     <aside className="sidebar">
@@ -57,6 +59,13 @@ export function Sidebar({ route }: { route: Route }) {
           );
         })}
       </nav>
+
+      {presence.viewers.length > 0 && (
+        <div className="sidebar-presence" title={presence.viewers.map((u) => u.name).join(', ')}>
+          <AvatarStack users={presence.viewers} max={5} size={24} />
+          <span className="muted small">{presence.viewers.length} sur le site</span>
+        </div>
+      )}
 
       <div className="sidebar-status">
         <span className={`dot ${socketConnected ? (player?.connected ? 'live' : 'ok') : 'off'}`} />

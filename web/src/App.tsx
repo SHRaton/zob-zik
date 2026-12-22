@@ -6,6 +6,7 @@ import { EmptyState, Spinner } from './components/ui';
 import { useAuth } from './lib/auth';
 import { useRoute } from './lib/router';
 import { StoreProvider, useStore } from './lib/store';
+import { FavoritesPage } from './pages/FavoritesPage';
 import { NowPlayingPage } from './pages/NowPlayingPage';
 import { PlaylistPage } from './pages/PlaylistPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
@@ -62,6 +63,9 @@ function Shell() {
         break;
       case 'playlist':
         content = <PlaylistPage key={route.id} id={route.id} />;
+        break;
+      case 'favorites':
+        content = <FavoritesPage />;
         break;
     }
   }

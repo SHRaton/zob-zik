@@ -1,12 +1,12 @@
-import { PermissionFlagsBits } from 'discord.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import * as db from '../db.js';
-import { canManageGuild, client, getUserVoiceChannel, isGuildMember, listUserGuilds } from '../discord/bot.js';
+import { canManageGuild, client, isGuildMember, listUserGuilds } from '../discord/bot.js';
+import { ensureVoice } from '../player/voice.js';
 import type { GuildPlayer } from '../player/GuildPlayer.js';
 import { players } from '../player/manager.js';
 import { broadcastPlaylists } from '../realtime.js';
-import { HttpError, type UserRef } from '../types.js';
+import { HttpError } from '../types.js';
 import { assertHttpUrl, resolveUrl, search } from '../youtube.js';
 import { currentUser, requireAuth } from './auth.js';
 
@@ -40,6 +40,24 @@ apiRouter.post('/resolve', async (req, res) => {
   res.json(await resolveUrl(url));
 });
 
+// ---------- Favoris (personnels, tous serveurs confondus) ----------
+
+apiRouter.get('/favorites', (_req, res) => {
+  res.json(db.listFavorites(currentUser(res).id));
+});
+
+apiRouter.post('/favorites', (req, res) => {
+  const { track } = z.object({ track: trackSchema }).parse(req.body);
+  assertHttpUrl(track.url);
+  db.addFavorite(currentUser(res).id, track);
+  res.json(db.listFavorites(currentUser(res).id));
+});
+
+apiRouter.delete('/favorites/:key', (req, res) => {
+  db.removeFavorite(currentUser(res).id, String(req.params.key));
+  res.json(db.listFavorites(currentUser(res).id));
+});
+
 // ---------- Routes d'un serveur ----------
 
 const guildRouter = Router({ mergeParams: true });
@@ -64,21 +82,6 @@ function playerFor(res: Response): GuildPlayer {
   return players.get(guild);
 }
 
-/** Connecte le bot au salon vocal de l'utilisateur si besoin. */
-async function ensureVoice(player: GuildPlayer, user: UserRef, required: boolean): Promise<void> {
-  if (player.connected) return;
-  const channel = getUserVoiceChannel(player.guild.id, user.id);
-  if (!channel) {
-    if (!required) return;
-    throw new HttpError(409, "Rejoins d'abord un salon vocal sur Discord pour que le bot puisse te suivre.");
-  }
-  const perms = channel.permissionsFor(channel.guild.members.me!);
-  if (!channel.joinable || !perms?.has(PermissionFlagsBits.Speak)) {
-    throw new HttpError(403, `Le bot n'a pas la permission de parler dans « ${channel.name} ».`);
-  }
-  await player.connect(channel);
-}
-
 // ----- Lecteur -----
 
 guildRouter.get('/player', (_req, res) => {
@@ -90,7 +93,7 @@ guildRouter.post('/player/add', async (req, res) => {
   body.tracks.forEach((t) => assertHttpUrl(t.url));
   const player = playerFor(res);
   const user = currentUser(res);
-  await ensureVoice(player, user, body.mode === 'now');
+  await ensureVoice(player, user.id, body.mode === 'now');
   player.add(body.tracks, user, body.mode);
   res.json(player.toJSON());
 });
@@ -104,7 +107,7 @@ guildRouter.post('/player/playlist', async (req, res) => {
   if (playlist.tracks.length === 0) throw new HttpError(400, 'Cette playlist est vide.');
   const player = playerFor(res);
   const user = currentUser(res);
-  await ensureVoice(player, user, body.mode === 'replace');
+  await ensureVoice(player, user.id, body.mode === 'replace');
   if (body.mode === 'replace') {
     player.playList(playlist.tracks, user, { type: 'playlist', id: playlist.id, name: playlist.name }, { shuffle: body.shuffle });
   } else {
@@ -139,7 +142,7 @@ guildRouter.post('/player/:action', async (req, res) => {
   const action = simpleActions[String(req.params.action)];
   if (!action) throw new HttpError(404, 'Action inconnue.');
   const player = playerFor(res);
-  if (action.needsVoice) await ensureVoice(player, currentUser(res), true);
+  if (action.needsVoice) await ensureVoice(player, currentUser(res).id, true);
   action.run(player, req.body ?? {});
   res.json(player.toJSON());
 });
@@ -150,6 +153,32 @@ const playlistFields = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).default(''),
 });
+
+const styleFields = z.object({
+  // Image redimensionnée côté navigateur et envoyée en data URL (≤ ~400 Ko).
+  cover: z
+    .union([
+      z
+        .string()
+        .max(550_000)
+        .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Image invalide'),
+      z.string().url().max(2000).regex(/^https:\/\//, 'Lien d’image invalide'),
+    ])
+    .nullable()
+    .optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Couleur invalide')
+    .nullable()
+    .optional(),
+});
+
+async function requireOwnerOrAdmin(res: Response, playlist: db.PlaylistSummary, message: string): Promise<void> {
+  const user = currentUser(res);
+  if (playlist.createdBy.id !== user.id && !(await canManageGuild(guildId(res), user.id))) {
+    throw new HttpError(403, message);
+  }
+}
 
 function playlistIdParam(req: Request): number {
   const id = Number(req.params.playlistId);
@@ -171,7 +200,10 @@ guildRouter.post('/playlists', (req, res) => {
   const body = playlistFields.extend({ tracks: z.array(trackSchema).max(1000).optional() }).parse(req.body);
   const user = currentUser(res);
   const id = db.createPlaylist(guildId(res), body.name, body.description, user.id);
-  if (body.tracks?.length) db.addTracks(id, body.tracks, user.id);
+  if (body.tracks?.length) {
+    body.tracks.forEach((t) => assertHttpUrl(t.url));
+    db.addTracks(id, body.tracks, user.id);
+  }
   broadcastPlaylists(guildId(res), id);
   res.status(201).json(db.getPlaylist(guildId(res), id));
 });
@@ -185,7 +217,7 @@ guildRouter.get('/playlists/:playlistId', (req, res) => {
 guildRouter.patch('/playlists/:playlistId', (req, res) => {
   const id = playlistIdParam(req);
   requirePlaylist(res, id);
-  const body = playlistFields.partial().parse(req.body);
+  const body = playlistFields.partial().merge(styleFields).parse(req.body);
   db.updatePlaylist(id, body, currentUser(res).id);
   broadcastPlaylists(guildId(res), id);
   res.json(db.getPlaylist(guildId(res), id));
@@ -194,10 +226,7 @@ guildRouter.patch('/playlists/:playlistId', (req, res) => {
 guildRouter.delete('/playlists/:playlistId', async (req, res) => {
   const id = playlistIdParam(req);
   const playlist = requirePlaylist(res, id);
-  const user = currentUser(res);
-  if (playlist.createdBy.id !== user.id && !(await canManageGuild(guildId(res), user.id))) {
-    throw new HttpError(403, 'Seul le créateur de la playlist (ou un admin du serveur) peut la supprimer.');
-  }
+  await requireOwnerOrAdmin(res, playlist, 'Seul le créateur de la playlist (ou un admin du serveur) peut la supprimer.');
   db.deletePlaylist(id);
   broadcastPlaylists(guildId(res), id);
   res.status(204).end();
@@ -208,9 +237,34 @@ guildRouter.post('/playlists/:playlistId/tracks', (req, res) => {
   requirePlaylist(res, id);
   const { tracks } = z.object({ tracks: tracksSchema }).parse(req.body);
   tracks.forEach((t) => assertHttpUrl(t.url));
-  db.addTracks(id, tracks, currentUser(res).id);
-  broadcastPlaylists(guildId(res), id);
-  res.json(db.getPlaylist(guildId(res), id));
+  const result = db.addTracks(id, tracks, currentUser(res).id);
+  if (result.added > 0) broadcastPlaylists(guildId(res), id);
+  res.json({ ...result, playlist: db.getPlaylist(guildId(res), id) });
+});
+
+guildRouter.post('/playlists/:playlistId/duplicate', (req, res) => {
+  const id = playlistIdParam(req);
+  requirePlaylist(res, id);
+  const newId = db.duplicatePlaylist(guildId(res), id, currentUser(res).id);
+  broadcastPlaylists(guildId(res), newId);
+  res.status(201).json(db.getPlaylist(guildId(res), newId));
+});
+
+guildRouter.post('/playlists/:playlistId/merge', async (req, res) => {
+  const sourceId = playlistIdParam(req);
+  const source = requirePlaylist(res, sourceId);
+  const { targetId, deleteSource } = z
+    .object({ targetId: z.number().int(), deleteSource: z.boolean().default(false) })
+    .parse(req.body);
+  if (targetId === sourceId) throw new HttpError(400, 'Choisis une autre playlist.');
+  requirePlaylist(res, targetId);
+  if (deleteSource) {
+    await requireOwnerOrAdmin(res, source, 'Seul le créateur de la playlist (ou un admin) peut la supprimer après fusion.');
+  }
+  const result = db.mergePlaylists(sourceId, targetId, currentUser(res).id);
+  if (deleteSource) db.deletePlaylist(sourceId);
+  broadcastPlaylists(guildId(res), targetId);
+  res.json({ ...result, playlist: db.getPlaylist(guildId(res), targetId) });
 });
 
 guildRouter.delete('/playlists/:playlistId/tracks/:trackId', (req, res) => {

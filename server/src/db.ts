@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
-import { avatarUrl, type TrackInfo, type UserRef } from './types.js';
+import { avatarUrl, trackKey, type TrackInfo, type UserRef } from './types.js';
 
 fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 const db = new DatabaseSync(config.dbPath);
@@ -44,7 +44,27 @@ db.exec(`
     added_at    INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_tracks_playlist ON playlist_tracks(playlist_id, position);
+
+  CREATE TABLE IF NOT EXISTS favorites (
+    user_id     TEXT NOT NULL REFERENCES users(id),
+    track_key   TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    author      TEXT NOT NULL DEFAULT '',
+    duration    INTEGER NOT NULL DEFAULT 0,
+    thumbnail   TEXT,
+    added_at    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, track_key)
+  );
 `);
+
+// Migrations légères : colonnes ajoutées après la première version.
+function addColumnIfMissing(table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+addColumnIfMissing('playlists', 'cover', 'TEXT');
+addColumnIfMissing('playlists', 'color', 'TEXT');
 
 type Row = Record<string, any>;
 
@@ -110,6 +130,11 @@ export interface PlaylistSummary {
   updatedAt: number;
   trackCount: number;
   totalDuration: number;
+  /** Pochette personnalisée (data URL) ou null. */
+  cover: string | null;
+  /** Couleur d'accent (#rrggbb) ou null. */
+  color: string | null;
+  /** Images à afficher : la pochette perso, sinon les miniatures des 4 premiers titres. */
   covers: string[];
 }
 
@@ -136,7 +161,9 @@ const playlistSelect = `
 `;
 
 function summaryFromRow(row: Row): PlaylistSummary {
-  const covers = db
+  const covers = row.cover
+    ? [row.cover as string]
+    : db
     .prepare(
       `SELECT thumbnail FROM playlist_tracks WHERE playlist_id = ? AND thumbnail IS NOT NULL
        ORDER BY position LIMIT 4`,
@@ -154,6 +181,8 @@ function summaryFromRow(row: Row): PlaylistSummary {
     updatedAt: row.updated_at,
     trackCount: row.track_count,
     totalDuration: row.total_duration,
+    cover: row.cover ?? null,
+    color: row.color ?? null,
     covers,
   };
 }
@@ -214,10 +243,17 @@ function touch(playlistId: number, userId: string): void {
   db.prepare('UPDATE playlists SET updated_by = ?, updated_at = ? WHERE id = ?').run(userId, Date.now(), playlistId);
 }
 
-export function updatePlaylist(id: number, fields: { name?: string; description?: string }, userId: string): void {
-  if (fields.name !== undefined) db.prepare('UPDATE playlists SET name = ? WHERE id = ?').run(fields.name, id);
-  if (fields.description !== undefined)
-    db.prepare('UPDATE playlists SET description = ? WHERE id = ?').run(fields.description, id);
+export interface PlaylistFields {
+  name?: string;
+  description?: string;
+  cover?: string | null;
+  color?: string | null;
+}
+
+export function updatePlaylist(id: number, fields: PlaylistFields, userId: string): void {
+  for (const key of ['name', 'description', 'cover', 'color'] as const) {
+    if (fields[key] !== undefined) db.prepare(`UPDATE playlists SET ${key} = ? WHERE id = ?`).run(fields[key], id);
+  }
   touch(id, userId);
 }
 
@@ -225,20 +261,86 @@ export function deletePlaylist(id: number): void {
   db.prepare('DELETE FROM playlists WHERE id = ?').run(id);
 }
 
-export function addTracks(playlistId: number, tracks: TrackInfo[], userId: string): void {
-  transaction(() => {
-    const { maxPos } = db
-      .prepare('SELECT COALESCE(MAX(position), -1) AS maxPos FROM playlist_tracks WHERE playlist_id = ?')
-      .get(playlistId) as { maxPos: number };
-    const insert = db.prepare(
-      `INSERT INTO playlist_tracks (playlist_id, position, url, title, author, duration, thumbnail, added_by, added_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
+export interface AddResult {
+  added: number;
+  skipped: number;
+}
+
+interface NewTrack {
+  track: TrackInfo;
+  addedBy: string;
+  addedAt: number;
+}
+
+/** Insère des titres en ignorant ceux déjà présents dans la playlist (même vidéo). */
+function insertTracks(playlistId: number, items: NewTrack[]): AddResult {
+  const existing = new Set(
+    db
+      .prepare('SELECT url FROM playlist_tracks WHERE playlist_id = ?')
+      .all(playlistId)
+      .map((r) => trackKey((r as Row).url)),
+  );
+  const { maxPos } = db
+    .prepare('SELECT COALESCE(MAX(position), -1) AS maxPos FROM playlist_tracks WHERE playlist_id = ?')
+    .get(playlistId) as { maxPos: number };
+  const insert = db.prepare(
+    `INSERT INTO playlist_tracks (playlist_id, position, url, title, author, duration, thumbnail, added_by, added_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  let added = 0;
+  for (const { track: t, addedBy, addedAt } of items) {
+    const key = trackKey(t.url);
+    if (existing.has(key)) continue;
+    existing.add(key);
+    insert.run(playlistId, maxPos + 1 + added, t.url, t.title, t.author, t.duration, t.thumbnail, addedBy, addedAt);
+    added++;
+  }
+  return { added, skipped: items.length - added };
+}
+
+export function addTracks(playlistId: number, tracks: TrackInfo[], userId: string): AddResult {
+  return transaction(() => {
     const now = Date.now();
-    tracks.forEach((t, i) => {
-      insert.run(playlistId, maxPos + 1 + i, t.url, t.title, t.author, t.duration, t.thumbnail, userId, now);
-    });
-    touch(playlistId, userId);
+    const result = insertTracks(
+      playlistId,
+      tracks.map((track) => ({ track, addedBy: userId, addedAt: now })),
+    );
+    if (result.added > 0) touch(playlistId, userId);
+    return result;
+  });
+}
+
+function tracksAsNew(playlistId: number): NewTrack[] {
+  return getPlaylistTracks(playlistId).map((t) => ({
+    track: { url: t.url, title: t.title, author: t.author, duration: t.duration, thumbnail: t.thumbnail },
+    addedBy: t.addedBy.id,
+    addedAt: t.addedAt,
+  }));
+}
+
+/** Copie une playlist (titres, pochette, couleur) ; la copie appartient à `userId`. */
+export function duplicatePlaylist(guildId: string, sourceId: number, userId: string): number {
+  return transaction(() => {
+    const src = db.prepare('SELECT * FROM playlists WHERE id = ? AND guild_id = ?').get(sourceId, guildId) as Row;
+    const now = Date.now();
+    const result = db
+      .prepare(
+        `INSERT INTO playlists (guild_id, name, description, cover, color, created_by, created_at, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(guildId, `${src.name} (copie)`.slice(0, 100), src.description, src.cover, src.color, userId, now, userId, now);
+    const id = Number(result.lastInsertRowid);
+    insertTracks(id, tracksAsNew(sourceId));
+    return id;
+  });
+}
+
+/** Ajoute les titres de `sourceId` à la fin de `targetId` (sans doublons). */
+export function mergePlaylists(sourceId: number, targetId: number, userId: string): AddResult {
+  return transaction(() => {
+    const result = insertTracks(targetId, tracksAsNew(sourceId));
+    touch(targetId, userId);
+    return result;
   });
 }
 
@@ -254,4 +356,40 @@ export function reorderTracks(playlistId: number, trackIds: number[], userId: st
     trackIds.forEach((id, index) => update.run(index, id, playlistId));
     touch(playlistId, userId);
   });
+}
+
+// ---------- Favoris ----------
+
+export interface Favorite extends TrackInfo {
+  key: string;
+  addedAt: number;
+}
+
+export function listFavorites(userId: string): Favorite[] {
+  return db
+    .prepare('SELECT * FROM favorites WHERE user_id = ? ORDER BY added_at DESC')
+    .all(userId)
+    .map((r) => {
+      const row = r as Row;
+      return {
+        key: row.track_key,
+        url: row.url,
+        title: row.title,
+        author: row.author,
+        duration: row.duration,
+        thumbnail: row.thumbnail,
+        addedAt: row.added_at,
+      };
+    });
+}
+
+export function addFavorite(userId: string, t: TrackInfo): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO favorites (user_id, track_key, url, title, author, duration, thumbnail, added_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(userId, trackKey(t.url), t.url, t.title, t.author, t.duration, t.thumbnail, Date.now());
+}
+
+export function removeFavorite(userId: string, key: string): void {
+  db.prepare('DELETE FROM favorites WHERE user_id = ? AND track_key = ?').run(userId, key);
 }

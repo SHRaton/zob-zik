@@ -1,5 +1,5 @@
 import { ListMusic, Play, Plus } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { Avatar, Cover, EmptyState, Modal, Spinner } from '../components/ui';
 import { api } from '../lib/api';
 import { formatDate, formatLongDuration, plural } from '../lib/format';
@@ -44,7 +44,12 @@ export function PlaylistsPage() {
       ) : (
         <div className="playlist-grid">
           {playlists.map((p) => (
-            <a key={p.id} className="playlist-card" href={href({ name: 'playlist', id: p.id })}>
+            <a
+              key={p.id}
+              className={`playlist-card ${p.color ? 'has-color' : ''}`}
+              href={href({ name: 'playlist', id: p.id })}
+              style={p.color ? ({ '--pl-color': p.color } as CSSProperties) : undefined}
+            >
               <div className="playlist-card-cover">
                 <Cover images={p.covers} rounded="md" />
                 {p.trackCount > 0 && (

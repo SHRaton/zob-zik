@@ -1,10 +1,10 @@
 import { ListPlus, Plus } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../lib/api';
-import { plural } from '../lib/format';
+import { addResultMessage, plural } from '../lib/format';
 import { useStore } from '../lib/store';
 import { errorMessage, useToast } from '../lib/toast';
-import type { PlaylistDetail, PlaylistSummary, TrackInfo } from '../lib/types';
+import type { AddResult, PlaylistDetail, PlaylistSummary, TrackInfo } from '../lib/types';
 import { Cover, Modal, Spinner } from './ui';
 
 const PickerContext = createContext<(tracks: TrackInfo[], suggestedName?: string) => void>(() => {});
@@ -48,8 +48,8 @@ function PickerModal({ tracks, suggestedName, onClose }: { tracks: TrackInfo[]; 
     if (!guild) return;
     setBusy(true);
     try {
-      await api(`/guilds/${guild.id}/playlists/${p.id}/tracks`, { body: { tracks } });
-      toast(`${label} ajouté à « ${p.name} »`, 'success');
+      const res = await api<AddResult>(`/guilds/${guild.id}/playlists/${p.id}/tracks`, { body: { tracks } });
+      toast(addResultMessage(res.added, res.skipped, p.name), res.added > 0 ? 'success' : 'info');
       onClose();
     } catch (e) {
       toast(errorMessage(e), 'error');

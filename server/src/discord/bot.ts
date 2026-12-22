@@ -1,18 +1,16 @@
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
+  ActivityType,
   Client,
-  EmbedBuilder,
   Events,
   GatewayIntentBits,
   PermissionFlagsBits,
-  SlashCommandBuilder,
   type Guild,
   type VoiceBasedChannel,
 } from 'discord.js';
-import { config } from '../config.js';
 import { players } from '../player/manager.js';
+import { broadcastPresence } from '../realtime.js';
+import type { UserRef } from '../types.js';
+import { commandDefinitions, handleCommand } from './commands.js';
 
 export const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
@@ -20,14 +18,10 @@ export const client = new Client({
 
 // ---------- Commandes slash ----------
 
-const commands = [
-  new SlashCommandBuilder().setName('site').setDescription('Donne le lien du site pour gérer la musique'),
-].map((c) => c.toJSON());
-
 async function registerCommands(guild: Guild): Promise<void> {
   try {
     // Commandes par serveur : disponibles immédiatement (les globales peuvent mettre du temps).
-    await guild.commands.set(commands);
+    await guild.commands.set(commandDefinitions);
   } catch (err) {
     console.warn(`Impossible d'enregistrer les commandes sur ${guild.name} :`, (err as Error).message);
   }
@@ -40,30 +34,51 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.GuildCreate, (guild) => void registerCommands(guild));
 
-client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName === 'site') {
-    const embed = new EmbedBuilder()
-      .setColor(0xd9bf8c)
-      .setTitle('ZOBZIK')
-      .setURL(config.siteUrl)
-      .setDescription(
-        'Connecte-toi avec Discord pour ajouter des sons, gérer la file d’attente et les playlists du serveur.',
-      );
-    const button = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Ouvrir le site').setURL(config.siteUrl);
-    await interaction.reply({
-      embeds: [embed],
-      components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)],
-    });
-  }
+client.on(Events.InteractionCreate, (interaction) => {
+  if (interaction.isChatInputCommand()) void handleCommand(interaction);
 });
 
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   players.find(newState.guild.id)?.checkAlone();
-  if (oldState.guild.id !== newState.guild.id) players.find(oldState.guild.id)?.checkAlone();
+  broadcastPresence(newState.guild.id);
+  if (oldState.guild.id !== newState.guild.id) {
+    players.find(oldState.guild.id)?.checkAlone();
+    broadcastPresence(oldState.guild.id);
+  }
 });
 
 client.on(Events.GuildDelete, (guild) => players.destroy(guild.id));
+
+// ---------- Statut « Écoute … » ----------
+
+// Titre en cours par serveur ; le statut affiche le plus récent.
+const nowPlaying = new Map<string, { title: string; at: number }>();
+let shownActivity: string | null = null;
+
+players.onUpdate((guildId, state) => {
+  const prev = nowPlaying.get(guildId);
+  if (state.status === 'playing' && state.current) {
+    if (prev?.title !== state.current.track.title) nowPlaying.set(guildId, { title: state.current.track.title, at: Date.now() });
+  } else if (state.status !== 'loading') {
+    nowPlaying.delete(guildId);
+  }
+  const latest = [...nowPlaying.values()].sort((a, b) => b.at - a.at)[0]?.title ?? null;
+  if (latest === shownActivity || !client.isReady()) return;
+  shownActivity = latest;
+  client.user.setPresence({ activities: latest ? [{ name: latest.slice(0, 128), type: ActivityType.Listening }] : [] });
+});
+
+// ---------- Membres du salon vocal ----------
+
+/** Personnes (hors bots) présentes dans le salon vocal où joue le bot. */
+export function voiceListeners(guildId: string): UserRef[] {
+  const channelId = players.find(guildId)?.toJSON().voiceChannel?.id;
+  const channel = channelId ? client.guilds.cache.get(guildId)?.channels.cache.get(channelId) : null;
+  if (!channel?.isVoiceBased()) return [];
+  return channel.members
+    .filter((m) => !m.user.bot)
+    .map((m) => ({ id: m.id, name: m.displayName, avatarUrl: m.displayAvatarURL({ size: 64 }) }));
+}
 
 // ---------- Vérification d'appartenance ----------
 

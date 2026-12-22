@@ -4,7 +4,7 @@ import { usePlaylistPicker } from '../components/PlaylistPicker';
 import { SearchBox, type SearchOutcome } from '../components/SearchBox';
 import { TrackResult } from '../components/TrackActions';
 import { EmptyState } from '../components/ui';
-import { formatLongDuration, plural } from '../lib/format';
+import { formatLongDuration, plural, shuffled } from '../lib/format';
 import { useStore } from '../lib/store';
 
 export function SearchPage() {
@@ -40,7 +40,7 @@ export function SearchPage() {
             </button>
             <button
               className="btn"
-              onClick={() => void addTracks([...tracks].sort(() => Math.random() - 0.5), 'now').catch(() => {})}
+              onClick={() => void addTracks(shuffled(tracks), 'now').catch(() => {})}
             >
               <Shuffle size={16} /> Aléatoire
             </button>

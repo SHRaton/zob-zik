@@ -1,15 +1,17 @@
-import { ArrowLeft, ListEnd, ListPlus, Pencil, Play, Plus, Shuffle, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, Check, Copy, GitMerge, ImageUp, ListEnd, ListPlus, Pencil, Play, Plus, Shuffle, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { SearchBox, type SearchOutcome } from '../components/SearchBox';
 import { SortableList } from '../components/SortableList';
-import { Menu, useTrackMenu } from '../components/TrackActions';
+import { FavoriteButton, Menu, useTrackMenu } from '../components/TrackActions';
 import { Avatar, Cover, EmptyState, Modal, Spinner, UserChip } from '../components/ui';
 import { api } from '../lib/api';
-import { formatDate, formatLongDuration, formatRelative, formatTime, plural } from '../lib/format';
+import { addResultMessage, formatDate, formatLongDuration, formatRelative, formatTime, plural, trackKey } from '../lib/format';
 import { href, navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { errorMessage, useToast } from '../lib/toast';
-import type { PlaylistDetail, PlaylistTrack, TrackInfo } from '../lib/types';
+import type { AddResult, PlaylistDetail, PlaylistSummary, PlaylistTrack, TrackInfo } from '../lib/types';
+
+export const PLAYLIST_COLORS = ['#d9bf8c', '#c97a45', '#b5523b', '#9a8f5a', '#6f8f72', '#5f8a9a', '#7c6fa0', '#a86b8a'];
 
 export function PlaylistPage({ id }: { id: number }) {
   const { guild, playlistsVersion, playPlaylist, player } = useStore();
@@ -17,6 +19,7 @@ export function PlaylistPage({ id }: { id: number }) {
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [adding, setAdding] = useState<SearchOutcome | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
@@ -37,6 +40,8 @@ export function PlaylistPage({ id }: { id: number }) {
 
   useEffect(load, [load, playlistsVersion]);
 
+  const presentKeys = useMemo(() => new Set(playlist?.tracks.map((t) => trackKey(t.url))), [playlist]);
+
   const mutate = async (path: string, options: { method?: string; body?: unknown }) => {
     if (!base) return;
     try {
@@ -48,8 +53,14 @@ export function PlaylistPage({ id }: { id: number }) {
   };
 
   async function addTracks(tracks: TrackInfo[]) {
-    await mutate('/tracks', { body: { tracks } });
-    toast(tracks.length > 1 ? `${tracks.length} titres ajoutés` : `« ${tracks[0]?.title} » ajouté`, 'success');
+    if (!base) return;
+    try {
+      const res = await api<AddResult>(`${base}/tracks`, { body: { tracks } });
+      setPlaylist(res.playlist);
+      toast(addResultMessage(res.added, res.skipped), res.added > 0 ? 'success' : 'info');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
   }
 
   function move(from: number, to: number) {
@@ -59,6 +70,17 @@ export function PlaylistPage({ id }: { id: number }) {
     tracks.splice(to, 0, moved!);
     setPlaylist({ ...playlist, tracks });
     void mutate('/order', { method: 'PUT', body: { trackIds: tracks.map((t) => t.id) } });
+  }
+
+  async function duplicate() {
+    if (!base) return;
+    try {
+      const copy = await api<PlaylistDetail>(`${base}/duplicate`, { body: {} });
+      toast(`Copie « ${copy.name} » créée`, 'success');
+      navigate({ name: 'playlist', id: copy.id });
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
   }
 
   async function remove() {
@@ -94,17 +116,24 @@ export function PlaylistPage({ id }: { id: number }) {
 
   const isSource = player?.source?.id === playlist.id;
   const addedTracks = adding ? (adding.type === 'search' ? adding.tracks : adding.result.tracks) : [];
+  const newTracks = addedTracks.filter((t) => !presentKeys.has(trackKey(t.url)));
 
   return (
-    <div className="page">
+    <div className="page pl-page" style={{ '--pl-color': playlist.color ?? 'var(--sand)' } as CSSProperties}>
+      <div className="pl-glow" aria-hidden />
       <a className="back-link" href={href({ name: 'playlists' })}>
         <ArrowLeft size={16} /> Playlists
       </a>
 
       <section className="pl-hero">
-        <Cover images={playlist.covers} size={200} rounded="lg" />
+        <button className="pl-cover-btn" onClick={() => setEditing(true)} aria-label="Changer la pochette">
+          <Cover images={playlist.covers} size={200} rounded="lg" />
+          <span className="pl-cover-edit">
+            <ImageUp size={22} />
+          </span>
+        </button>
         <div className="pl-info">
-          <span className="eyebrow">Playlist{isSource && ' · en lecture'}</span>
+          <span className="eyebrow pl-eyebrow">Playlist{isSource && ' · en lecture'}</span>
           <h1 className="pl-title">{playlist.name}</h1>
           {playlist.description && <p className="pl-desc">{playlist.description}</p>}
           <div className="pl-meta">
@@ -122,7 +151,7 @@ export function PlaylistPage({ id }: { id: number }) {
           )}
           <div className="row wrap pl-actions">
             <button
-              className="btn primary"
+              className="btn primary pl-primary"
               disabled={playlist.tracks.length === 0}
               onClick={() => void playPlaylist(playlist.id, {}).catch(() => {})}
             >
@@ -142,12 +171,15 @@ export function PlaylistPage({ id }: { id: number }) {
             >
               <ListEnd size={16} /> Ajouter à la file
             </button>
-            <button className="icon-btn" title="Modifier" aria-label="Modifier" onClick={() => setEditing(true)}>
-              <Pencil size={18} />
-            </button>
-            <button className="icon-btn danger" title="Supprimer" aria-label="Supprimer la playlist" onClick={remove}>
-              <Trash2 size={18} />
-            </button>
+            <Menu
+              label="Options de la playlist"
+              items={[
+                { icon: <Pencil size={16} />, label: 'Modifier (nom, pochette, couleur)', onClick: () => setEditing(true) },
+                { icon: <Copy size={16} />, label: 'Dupliquer', onClick: () => void duplicate() },
+                { icon: <GitMerge size={16} />, label: 'Fusionner dans une autre playlist…', onClick: () => setMerging(true) },
+                { icon: <Trash2 size={16} />, label: 'Supprimer', onClick: () => void remove(), danger: true },
+              ]}
+            />
           </div>
         </div>
       </section>
@@ -166,30 +198,45 @@ export function PlaylistPage({ id }: { id: number }) {
             {adding && addedTracks.length > 0 && (
               <>
                 {addedTracks.length > 1 && adding.type === 'link' && (
-                  <div className="row">
-                    <button className="btn primary" onClick={() => void addTracks(addedTracks)}>
-                      <Plus size={16} /> Ajouter les {addedTracks.length} titres
+                  <div className="row wrap">
+                    <button className="btn primary" disabled={newTracks.length === 0} onClick={() => void addTracks(newTracks)}>
+                      <Plus size={16} />
+                      {newTracks.length === 0 ? 'Tous déjà présents' : `Ajouter les ${newTracks.length} titres`}
                     </button>
+                    {newTracks.length < addedTracks.length && newTracks.length > 0 && (
+                      <span className="muted small">
+                        {plural(addedTracks.length - newTracks.length, 'titre déjà présent ignoré', 'titres déjà présents ignorés')}
+                      </span>
+                    )}
                   </div>
                 )}
                 <div className="track-list compact">
-                  {addedTracks.map((t, i) => (
-                    <div className="track-row" key={`${t.url}-${i}`}>
-                      <span className="track-thumb static">
-                        {t.thumbnail ? <img src={t.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
-                      </span>
-                      <div className="track-main">
-                        <div className="track-title">{t.title}</div>
-                        <div className="track-sub">{t.author}</div>
+                  {addedTracks.map((t, i) => {
+                    const present = presentKeys.has(trackKey(t.url));
+                    return (
+                      <div className={`track-row ${present ? 'is-present' : ''}`} key={`${t.url}-${i}`}>
+                        <span className="track-thumb static">
+                          {t.thumbnail ? <img src={t.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
+                        </span>
+                        <div className="track-main">
+                          <div className="track-title">{t.title}</div>
+                          <div className="track-sub">{present ? 'Déjà dans la playlist' : t.author}</div>
+                        </div>
+                        <span className="track-duration">{t.duration ? formatTime(t.duration) : 'Live'}</span>
+                        <div className="track-actions">
+                          {present ? (
+                            <span className="icon-btn present-check" title="Déjà dans la playlist">
+                              <Check size={18} />
+                            </span>
+                          ) : (
+                            <button className="icon-btn" aria-label={`Ajouter ${t.title}`} title="Ajouter à la playlist" onClick={() => void addTracks([t])}>
+                              <Plus size={18} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <span className="track-duration">{t.duration ? formatTime(t.duration) : 'Live'}</span>
-                      <div className="track-actions">
-                        <button className="icon-btn" aria-label={`Ajouter ${t.title}`} title="Ajouter à la playlist" onClick={() => void addTracks([t])}>
-                          <Plus size={18} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -224,6 +271,7 @@ export function PlaylistPage({ id }: { id: number }) {
           }}
         />
       )}
+      {merging && <MergeModal playlist={playlist} onClose={() => setMerging(false)} />}
     </div>
   );
 }
@@ -236,7 +284,7 @@ function PlaylistTrackRow({
 }: {
   track: PlaylistTrack;
   index: number;
-  handle: React.ReactNode;
+  handle: ReactNode;
   onRemove: () => void;
 }) {
   const { addTracks } = useStore();
@@ -262,6 +310,7 @@ function PlaylistTrackRow({
       </span>
       <span className="track-duration">{track.duration ? formatTime(track.duration) : 'Live'}</span>
       <div className="track-actions">
+        <FavoriteButton track={track} size={16} />
         <Menu
           items={[
             ...menu(track).filter((m) => m.label !== 'Ajouter à une playlist'),
@@ -273,6 +322,27 @@ function PlaylistTrackRow({
   );
 }
 
+/** Redimensionne une image en carré 480 px JPEG (data URL) pour la stocker en base. */
+async function imageToCover(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const size = 480;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const side = Math.min(bitmap.width, bitmap.height);
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+interface EditFields {
+  name: string;
+  description: string;
+  cover: string | null;
+  color: string | null;
+}
+
 function EditModal({
   playlist,
   onClose,
@@ -280,17 +350,39 @@ function EditModal({
 }: {
   playlist: PlaylistDetail;
   onClose: () => void;
-  onSave: (fields: { name: string; description: string }) => Promise<void>;
+  onSave: (fields: EditFields) => Promise<void>;
 }) {
+  const toast = useToast();
   const [name, setName] = useState(playlist.name);
   const [description, setDescription] = useState(playlist.description);
+  const [cover, setCover] = useState<string | null>(playlist.cover);
+  const [color, setColor] = useState<string | null>(playlist.color);
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Miniatures uniques des titres, proposées comme pochette.
+  const thumbs = useMemo(
+    () => [...new Set(playlist.tracks.map((t) => t.thumbnail).filter((x): x is string => Boolean(x)))].slice(0, 8),
+    [playlist.tracks],
+  );
+  const autoCovers = playlist.tracks.map((t) => t.thumbnail).filter((x): x is string => Boolean(x)).slice(0, 4);
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      setCover(await imageToCover(file));
+    } catch {
+      toast('Image illisible', 'error');
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    await onSave({ name: name.trim(), description: description.trim() });
+    await onSave({ name: name.trim(), description: description.trim(), cover, color });
     setBusy(false);
   }
+
   return (
     <Modal title="Modifier la playlist" onClose={onClose}>
       <form className="stack" onSubmit={submit}>
@@ -300,8 +392,70 @@ function EditModal({
         </label>
         <label className="field">
           <span>Description</span>
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} rows={3} />
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} rows={2} />
         </label>
+
+        <div className="field">
+          <span>Pochette</span>
+          <div className="cover-editor">
+            <Cover images={cover ? [cover] : autoCovers} size={96} rounded="md" />
+            <div className="stack cover-editor-actions">
+              <div className="row wrap">
+                <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+                  <ImageUp size={16} /> Importer une image
+                </button>
+                {cover && (
+                  <button type="button" className="btn ghost" onClick={() => setCover(null)}>
+                    <X size={16} /> Automatique
+                  </button>
+                )}
+              </div>
+              <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
+              {thumbs.length > 0 && (
+                <div className="thumb-picker" role="group" aria-label="Choisir une miniature">
+                  {thumbs.map((t) => (
+                    <button
+                      type="button"
+                      key={t}
+                      className={`thumb-choice ${cover === t ? 'on' : ''}`}
+                      onClick={() => setCover(t)}
+                      aria-label="Utiliser cette miniature"
+                    >
+                      <img src={t} alt="" referrerPolicy="no-referrer" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="field">
+          <span>Couleur</span>
+          <div className="swatches" role="radiogroup" aria-label="Couleur de la playlist">
+            {PLAYLIST_COLORS.map((c) => (
+              <button
+                type="button"
+                key={c}
+                role="radio"
+                aria-checked={color === c}
+                aria-label={c}
+                className={`swatch ${color === c ? 'on' : ''}`}
+                style={{ background: c }}
+                onClick={() => setColor(c)}
+              />
+            ))}
+            <label className={`swatch swatch-custom ${color && !PLAYLIST_COLORS.includes(color) ? 'on' : ''}`} title="Couleur personnalisée">
+              <input type="color" value={color ?? '#d9bf8c'} onChange={(e) => setColor(e.target.value)} />
+            </label>
+            {color && (
+              <button type="button" className="btn ghost small-btn" onClick={() => setColor(null)}>
+                Par défaut
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="row end">
           <button type="button" className="btn ghost" onClick={onClose}>
             Annuler
@@ -311,6 +465,67 @@ function EditModal({
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+function MergeModal({ playlist, onClose }: { playlist: PlaylistDetail; onClose: () => void }) {
+  const { guild } = useStore();
+  const toast = useToast();
+  const [others, setOthers] = useState<PlaylistSummary[] | null>(null);
+  const [deleteSource, setDeleteSource] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!guild) return;
+    api<PlaylistSummary[]>(`/guilds/${guild.id}/playlists`)
+      .then((list) => setOthers(list.filter((p) => p.id !== playlist.id)))
+      .catch((e) => toast(errorMessage(e), 'error'));
+  }, [guild, playlist.id, toast]);
+
+  async function merge(target: PlaylistSummary) {
+    if (!guild) return;
+    setBusy(true);
+    try {
+      const res = await api<AddResult>(`/guilds/${guild.id}/playlists/${playlist.id}/merge`, {
+        body: { targetId: target.id, deleteSource },
+      });
+      toast(addResultMessage(res.added, res.skipped, target.name), 'success');
+      onClose();
+      navigate({ name: 'playlist', id: target.id });
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Fusionner dans une autre playlist" onClose={onClose}>
+      <p className="muted modal-sub">
+        Les titres de « {playlist.name} » seront ajoutés à la fin de la playlist choisie (sans doublons).
+      </p>
+      <label className="check-row">
+        <input type="checkbox" checked={deleteSource} onChange={(e) => setDeleteSource(e.target.checked)} />
+        Supprimer « {playlist.name} » après la fusion
+      </label>
+      {!others ? (
+        <Spinner />
+      ) : others.length === 0 ? (
+        <p className="muted">Aucune autre playlist sur ce serveur.</p>
+      ) : (
+        <div className="picker-list">
+          {others.map((p) => (
+            <button key={p.id} className="picker-item" disabled={busy} onClick={() => void merge(p)}>
+              <Cover images={p.covers} size={44} rounded="sm" />
+              <span className="picker-text">
+                <strong>{p.name}</strong>
+                <span className="muted">{plural(p.trackCount, 'titre', 'titres')}</span>
+              </span>
+              <GitMerge size={18} className="muted" />
+            </button>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }

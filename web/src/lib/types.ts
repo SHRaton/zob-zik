@@ -58,6 +58,8 @@ export interface PlaylistSummary {
   updatedAt: number;
   trackCount: number;
   totalDuration: number;
+  cover: string | null;
+  color: string | null;
   covers: string[];
 }
 
@@ -76,4 +78,20 @@ export interface ResolveResult {
   kind: 'track' | 'playlist';
   title: string | null;
   tracks: TrackInfo[];
+}
+
+export interface Favorite extends TrackInfo {
+  key: string;
+  addedAt: number;
+}
+
+export interface Presence {
+  listeners: UserRef[];
+  viewers: UserRef[];
+}
+
+export interface AddResult {
+  added: number;
+  skipped: number;
+  playlist: PlaylistDetail;
 }

@@ -78,6 +78,9 @@ export class GuildPlayer {
   private connection: VoiceConnection | null = null;
   private resource: AudioResource<QueueItem> | null = null;
   private proc: AudioProcess | null = null;
+  /** Titre suivant déjà lancé en avance (yt-dlp + ffmpeg en attente) pour enchaîner sans blanc. */
+  private preloaded: { uid: string; proc: AudioProcess } | null = null;
+  private preloadTimer: NodeJS.Timeout | null = null;
   private seekOffset = 0;
   private startedAt = 0;
   private seqCounter = 0;
@@ -188,6 +191,36 @@ export class GuildPlayer {
     this.audio.stop(true);
     this.proc?.kill();
     this.proc = null;
+    this.dropPreload();
+    if (this.preloadTimer) clearInterval(this.preloadTimer);
+    this.preloadTimer = null;
+  }
+
+  // ---------- Préchargement ----------
+
+  /** Index du titre qui sera joué à la fin du titre en cours, ou null. */
+  private nextIndex(): number | null {
+    if (this.index < 0 || this.index >= this.queue.length) return null;
+    if (this.loop === 'track') return this.index;
+    if (this.index + 1 < this.queue.length) return this.index + 1;
+    if (this.loop === 'queue' && this.queue.length > 0) return 0;
+    return null;
+  }
+
+  private dropPreload(): void {
+    this.preloaded?.proc.kill();
+    this.preloaded = null;
+  }
+
+  /** Lance le titre suivant ~25 s avant la fin du titre en cours. */
+  private checkPreload(): void {
+    const ni = this.nextIndex();
+    const next = ni === null ? null : this.queue[ni];
+    if (this.preloaded && this.preloaded.uid !== next?.uid) this.dropPreload();
+    if (!next || this.preloaded || !this.isActive || !this.current) return;
+    const duration = this.current.track.duration;
+    if (duration <= 0 || duration - this.position > 25) return;
+    this.preloaded = { uid: next.uid, proc: createAudioProcess(next.track.url) };
   }
 
   private startItem(i: number, seek = 0): void {
@@ -202,8 +235,15 @@ export class GuildPlayer {
     }
 
     this.proc?.kill();
-    const proc = createAudioProcess(item.track.url, seek);
+    let proc: AudioProcess;
+    if (seek === 0 && this.preloaded?.uid === item.uid) {
+      proc = this.preloaded.proc;
+      this.preloaded = null;
+    } else {
+      proc = createAudioProcess(item.track.url, seek);
+    }
     this.proc = proc;
+    this.preloadTimer ??= setInterval(() => this.checkPreload(), 2000);
     const resource = createAudioResource(proc.stream, {
       inputType: StreamType.Raw,
       inlineVolume: true,

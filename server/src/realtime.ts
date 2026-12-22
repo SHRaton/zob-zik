@@ -1,13 +1,49 @@
 import type { Server as HttpServer } from 'node:http';
-import { Server } from 'socket.io';
+import { Server, type Socket } from 'socket.io';
 import { verifySession } from './api/auth.js';
 import { config } from './config.js';
-import { client, isGuildMember } from './discord/bot.js';
+import { client, isGuildMember, voiceListeners } from './discord/bot.js';
 import { players } from './player/manager.js';
 import type { UserRef } from './types.js';
 
 let io: Server | null = null;
 const room = (guildId: string) => `guild:${guildId}`;
+
+export interface PresenceState {
+  /** Dans le salon vocal du bot. */
+  listeners: UserRef[];
+  /** Ont le site ouvert sur ce serveur. */
+  viewers: UserRef[];
+}
+
+/** Sockets abonnés par serveur → utilisateur. */
+const viewers = new Map<string, Map<string, UserRef>>();
+const lastPresence = new Map<string, string>();
+
+function presenceOf(guildId: string): PresenceState {
+  const unique = new Map<string, UserRef>();
+  for (const u of viewers.get(guildId)?.values() ?? []) unique.set(u.id, u);
+  return { listeners: voiceListeners(guildId), viewers: [...unique.values()] };
+}
+
+/** Envoie la présence d'un serveur à ses abonnés (seulement si elle a changé). */
+export function broadcastPresence(guildId: string, force = false): void {
+  if (!io) return;
+  const presence = presenceOf(guildId);
+  const json = JSON.stringify(presence);
+  if (!force && lastPresence.get(guildId) === json) return;
+  lastPresence.set(guildId, json);
+  io.to(room(guildId)).emit('presence', presence);
+}
+
+function leaveGuild(socket: Socket): void {
+  const guildId = socket.data.guildId as string | undefined;
+  if (!guildId) return;
+  socket.leave(room(guildId));
+  viewers.get(guildId)?.delete(socket.id);
+  socket.data.guildId = undefined;
+  broadcastPresence(guildId);
+}
 
 export function attachRealtime(server: HttpServer): void {
   io = new Server(server, { cors: { origin: config.frontendOrigins } });
@@ -29,16 +65,27 @@ export function attachRealtime(server: HttpServer): void {
         ack?.({ ok: false, error: 'Accès refusé à ce serveur.' });
         return;
       }
-      for (const r of socket.rooms) if (r.startsWith('guild:')) socket.leave(r);
+      leaveGuild(socket);
       socket.join(room(guildId));
+      socket.data.guildId = guildId;
+      if (!viewers.has(guildId)) viewers.set(guildId, new Map());
+      viewers.get(guildId)!.set(socket.id, user);
+
       const guild = client.guilds.cache.get(guildId);
       if (guild) socket.emit('player:state', players.get(guild).toJSON());
+      broadcastPresence(guildId);
+      socket.emit('presence', presenceOf(guildId));
       ack?.({ ok: true });
     });
+
+    socket.on('disconnect', () => leaveGuild(socket));
   });
 
-  players.onUpdate = (guildId, state) => io?.to(room(guildId)).emit('player:state', state);
-  players.onNotice = (guildId, message) => io?.to(room(guildId)).emit('player:notice', { message });
+  players.onUpdate((guildId, state) => {
+    io?.to(room(guildId)).emit('player:state', state);
+    broadcastPresence(guildId); // le bot a pu rejoindre / quitter un salon
+  });
+  players.onNotice((guildId, message) => io?.to(room(guildId)).emit('player:notice', { message }));
 }
 
 export function broadcastPlaylists(guildId: string, playlistId?: number): void {

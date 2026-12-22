@@ -1,5 +1,7 @@
 import { Disc3, ListX, Play, Trash2, Unplug } from 'lucide-react';
+import { Presence } from '../components/Presence';
 import { SortableList } from '../components/SortableList';
+import { FavoriteButton } from '../components/TrackActions';
 import { Avatar, EmptyState } from '../components/ui';
 import { formatLongDuration, formatTime, plural } from '../lib/format';
 import { href } from '../lib/router';
@@ -69,6 +71,8 @@ export function NowPlayingPage() {
           )}
         </div>
       </section>
+
+      <Presence />
 
       <section className="panel">
         <div className="panel-head">
@@ -161,6 +165,7 @@ function QueueRow({
       </span>
       <span className="track-duration">{item.track.duration ? formatTime(item.track.duration) : 'Live'}</span>
       <div className="track-actions">
+        <FavoriteButton track={item.track} size={16} />
         <button className="icon-btn" onClick={onRemove} aria-label="Retirer de la file" title="Retirer de la file">
           <Trash2 size={16} />
         </button>

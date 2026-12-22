@@ -6,15 +6,23 @@ type NoticeListener = (guildId: string, message: string) => void;
 
 class PlayerManager {
   private readonly players = new Map<string, GuildPlayer>();
-  onUpdate: UpdateListener = () => {};
-  onNotice: NoticeListener = () => {};
+  private readonly updateListeners: UpdateListener[] = [];
+  private readonly noticeListeners: NoticeListener[] = [];
+
+  onUpdate(listener: UpdateListener): void {
+    this.updateListeners.push(listener);
+  }
+
+  onNotice(listener: NoticeListener): void {
+    this.noticeListeners.push(listener);
+  }
 
   get(guild: Guild): GuildPlayer {
     let player = this.players.get(guild.id);
     if (!player) {
       player = new GuildPlayer(guild, {
-        onUpdate: (state) => this.onUpdate(guild.id, state),
-        onNotice: (message) => this.onNotice(guild.id, message),
+        onUpdate: (state) => this.updateListeners.forEach((l) => l(guild.id, state)),
+        onNotice: (message) => this.noticeListeners.forEach((l) => l(guild.id, message)),
       });
       this.players.set(guild.id, player);
     }
