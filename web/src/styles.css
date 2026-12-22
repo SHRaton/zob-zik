@@ -1789,9 +1789,17 @@ textarea {
   z-index: 0;
 }
 
-.pl-page > * {
+/* Au-dessus du halo. Ne pas cibler ".pl-page > *" : cela casserait le halo (absolute) et les modales (fixed). */
+.pl-page > .back-link,
+.pl-page > .panel {
   position: relative;
   z-index: 1;
+}
+
+/* Au-dessus de la liste des titres, pour que le menu d'options ne passe pas derrière. */
+.pl-page > .pl-hero {
+  position: relative;
+  z-index: 2;
 }
 
 .pl-eyebrow {
