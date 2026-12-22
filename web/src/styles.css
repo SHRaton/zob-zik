@@ -803,6 +803,14 @@ textarea {
   background: var(--surface);
 }
 
+.track-row.playable {
+  cursor: pointer;
+}
+
+.track-row.playable .track-actions {
+  cursor: default;
+}
+
 .track-index {
   width: 26px;
   text-align: center;
@@ -839,6 +847,7 @@ textarea {
   transition: opacity 0.15s;
 }
 
+.track-row.playable:hover .track-thumb-play,
 .track-thumb:hover .track-thumb-play,
 .track-thumb:focus-visible .track-thumb-play {
   opacity: 1;

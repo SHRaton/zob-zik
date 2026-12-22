@@ -7,6 +7,7 @@ import { Avatar, Cover, EmptyState, Modal, Spinner, UserChip } from '../componen
 import { api } from '../lib/api';
 import { addResultMessage, formatDate, formatLongDuration, formatRelative, formatTime, plural, trackKey } from '../lib/format';
 import { href, navigate } from '../lib/router';
+import { rowClick } from '../lib/rowClick';
 import { useStore } from '../lib/store';
 import { errorMessage, useToast } from '../lib/toast';
 import type { AddResult, PlaylistDetail, PlaylistSummary, PlaylistTrack, TrackInfo } from '../lib/types';
@@ -289,11 +290,12 @@ function PlaylistTrackRow({
 }) {
   const { addTracks } = useStore();
   const menu = useTrackMenu();
+  const play = () => void addTracks([track], 'now').catch(() => {});
   return (
-    <div className="track-row">
+    <div className="track-row playable" onClick={rowClick(play)}>
       {handle}
       <span className="track-index">{index + 1}</span>
-      <button className="track-thumb" onClick={() => void addTracks([track], 'now').catch(() => {})} aria-label={`Lire ${track.title}`}>
+      <button className="track-thumb" onClick={play} aria-label={`Lire ${track.title}`}>
         {track.thumbnail ? <img src={track.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
         <span className="track-thumb-play">
           <Play size={16} fill="currentColor" />

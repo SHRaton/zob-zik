@@ -1,6 +1,7 @@
 import { Heart, ListEnd, ListPlus, ListStart, MoreHorizontal, Play, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatTime } from '../lib/format';
+import { markMenuDismissed, rowClick } from '../lib/rowClick';
 import { useStore } from '../lib/store';
 import type { TrackInfo } from '../lib/types';
 import { usePlaylistPicker } from './PlaylistPicker';
@@ -17,7 +18,11 @@ export function Menu({ items, label = 'Plus d’actions' }: { items: MenuItem[];
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      markMenuDismissed();
+      setOpen(false);
+    };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
@@ -84,10 +89,11 @@ export function useTrackMenu() {
 export function TrackResult({ track, index }: { track: TrackInfo; index?: number }) {
   const { addTracks } = useStore();
   const menu = useTrackMenu();
+  const play = () => void addTracks([track], 'now').catch(() => {});
   return (
-    <div className="track-row">
+    <div className="track-row playable" onClick={rowClick(play)}>
       {index !== undefined && <span className="track-index">{index + 1}</span>}
-      <button className="track-thumb" onClick={() => void addTracks([track], 'now').catch(() => {})} aria-label={`Lire ${track.title}`}>
+      <button className="track-thumb" onClick={play} aria-label={`Lire ${track.title}`}>
         {track.thumbnail ? <img src={track.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
         <span className="track-thumb-play">
           <Play size={18} fill="currentColor" />

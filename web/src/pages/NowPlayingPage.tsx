@@ -5,6 +5,7 @@ import { FavoriteButton } from '../components/TrackActions';
 import { Avatar, EmptyState } from '../components/ui';
 import { formatLongDuration, formatTime, plural } from '../lib/format';
 import { href } from '../lib/router';
+import { rowClick } from '../lib/rowClick';
 import { usePlaybackPosition, useStore } from '../lib/store';
 import type { QueueItem } from '../lib/types';
 
@@ -114,6 +115,11 @@ export function NowPlayingPage() {
                   playing={player?.status === 'playing'}
                   handle={handle}
                   onPlay={() => run('jump', { uid: item.uid })}
+                  onRowPlay={() => {
+                    // Titre en cours : on reprend s'il est en pause, sans le relancer du début.
+                    if (i !== player?.index || !current) run('jump', { uid: item.uid });
+                    else if (player.status === 'paused') run('resume');
+                  }}
                   onRemove={() => run('remove', { uid: item.uid })}
                 />
               )}
@@ -132,6 +138,7 @@ function QueueRow({
   playing,
   handle,
   onPlay,
+  onRowPlay,
   onRemove,
 }: {
   item: QueueItem;
@@ -140,10 +147,11 @@ function QueueRow({
   playing: boolean;
   handle: React.ReactNode;
   onPlay: () => void;
+  onRowPlay: () => void;
   onRemove: () => void;
 }) {
   return (
-    <div className={`track-row queue-row ${state}`}>
+    <div className={`track-row queue-row playable ${state}`} onClick={rowClick(onRowPlay)}>
       {handle}
       <span className="track-index">
         {state === 'current' ? <span className={`eq ${playing ? 'on' : ''}`}><i /><i /><i /></span> : index + 1}
