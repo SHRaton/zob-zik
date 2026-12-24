@@ -12,10 +12,13 @@ export type SearchOutcome =
 
 /** Champ unique : colle un lien (vidéo / playlist) ou tape une recherche. */
 export function SearchBox({
+  onStart,
   onResult,
   placeholder = 'Colle un lien YouTube ou cherche un titre…',
   autoFocus,
 }: {
+  /** Recherche partie : les résultats arrivent. */
+  onStart?: () => void;
   onResult: (outcome: SearchOutcome | null) => void;
   placeholder?: string;
   autoFocus?: boolean;
@@ -31,6 +34,7 @@ export function SearchBox({
     if (!q) return;
     setLoading(true);
     setError(null);
+    onStart?.();
     try {
       if (looksLikeUrl(q)) {
         onResult({ type: 'link', result: await api<ResolveResult>('/resolve', { body: { url: q } }) });
@@ -56,6 +60,7 @@ export function SearchBox({
           autoFocus={autoFocus}
           aria-label="Lien ou recherche"
         />
+        {!value && <kbd aria-hidden>/</kbd>}
         {value && !loading && (
           <button
             type="button"

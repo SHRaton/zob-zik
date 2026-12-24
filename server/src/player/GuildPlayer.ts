@@ -31,9 +31,18 @@ export interface QueueItem {
 }
 
 export interface PlayerSource {
-  type: 'playlist';
-  id: number;
+  type: 'playlist' | 'favorites';
+  /** Numéro de la playlist, ou personne à qui sont ces favoris. */
+  id: number | string;
   name: string;
+}
+
+/** Une seconde de musique, vue par le site : 25 mesures de (graves, médiums, aigus), en base64. */
+export interface SoundLevels {
+  uid: string;
+  /** Position dans le titre. */
+  second: number;
+  levels: string;
 }
 
 export interface PlayerState {
@@ -56,6 +65,7 @@ export interface PlayerState {
 export interface PlayerHooks {
   onUpdate: (state: PlayerState) => void;
   onNotice: (message: string) => void;
+  onSound: (sound: SoundLevels) => void;
 }
 
 function shuffleInPlace<T>(arr: T[]): T[] {
@@ -90,6 +100,8 @@ export class GuildPlayer {
   private idleTimer: NodeJS.Timeout | null = null;
   private aloneTimer: NodeJS.Timeout | null = null;
   private pausedBecauseAlone = false;
+  /** « Pause » demandée pendant le chargement : elle prend effet dès que le son arrive. */
+  private pauseOnStart = false;
   private updateScheduled = false;
 
   constructor(
@@ -99,6 +111,10 @@ export class GuildPlayer {
     this.audio = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
 
     this.audio.on('stateChange', (oldState, newState) => {
+      if (newState.status === AudioPlayerStatus.Playing && this.pauseOnStart) {
+        this.pauseOnStart = false;
+        this.audio.pause();
+      }
       if (newState.status === AudioPlayerStatus.Idle && oldState.status !== AudioPlayerStatus.Idle) {
         const ended = (oldState as { resource?: AudioResource }).resource;
         if (ended && ended === this.resource) {
@@ -249,6 +265,9 @@ export class GuildPlayer {
       proc = createAudioProcess(item.track, seek);
     }
     this.proc = proc;
+    proc.onLevels((second, levels) => {
+      this.hooks.onSound({ uid: item.uid, second: seek + second, levels: levels.toString('base64') });
+    });
     this.preloadTimer ??= setInterval(() => this.checkPreload(), 2000);
     const resource = createAudioResource(proc.stream, {
       inputType: StreamType.Raw,
@@ -261,6 +280,7 @@ export class GuildPlayer {
     this.seekOffset = seek;
     this.resource = resource;
     this.pausedBecauseAlone = false;
+    this.pauseOnStart = false;
     this.audio.play(resource);
     this.clearIdleTimer();
     this.emitUpdate();
@@ -351,11 +371,13 @@ export class GuildPlayer {
   }
 
   pause(): void {
+    this.pauseOnStart = this.audio.state.status === AudioPlayerStatus.Buffering;
     this.audio.pause();
     this.emitUpdate();
   }
 
   resume(): void {
+    this.pauseOnStart = false;
     if (this.isActive) {
       this.audio.unpause();
     } else if (this.current) {
@@ -509,7 +531,9 @@ export class GuildPlayer {
       : s === AudioPlayerStatus.Playing
         ? 'playing'
         : s === AudioPlayerStatus.Buffering
-          ? 'loading'
+          ? this.pauseOnStart
+            ? 'paused'
+            : 'loading'
           : s === AudioPlayerStatus.Paused || s === AudioPlayerStatus.AutoPaused
             ? 'paused'
             : 'idle';

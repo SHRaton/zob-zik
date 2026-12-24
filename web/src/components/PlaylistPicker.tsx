@@ -1,11 +1,12 @@
-import { ListPlus, Plus } from 'lucide-react';
+import { Heart, ListPlus, Plus } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { addResultMessage, plural } from '../lib/format';
 import { useStore } from '../lib/store';
 import { errorMessage, useToast } from '../lib/toast';
 import type { AddResult, PlaylistDetail, PlaylistSummary, TrackInfo } from '../lib/types';
-import { Cover, Modal, Spinner } from './ui';
+import { Cover, FavoritesCover, Modal, Spinner } from './ui';
 
 const PickerContext = createContext<(tracks: TrackInfo[], suggestedName?: string) => void>(() => {});
 
@@ -19,13 +20,13 @@ export function PlaylistPickerProvider({ children }: { children: ReactNode }) {
   return (
     <PickerContext.Provider value={open}>
       {children}
-      {pending && <PickerModal {...pending} onClose={() => setPending(null)} />}
+      <AnimatePresence>{pending && <PickerModal {...pending} onClose={() => setPending(null)} />}</AnimatePresence>
     </PickerContext.Provider>
   );
 }
 
 function PickerModal({ tracks, suggestedName, onClose }: { tracks: TrackInfo[]; suggestedName?: string; onClose: () => void }) {
-  const { guild } = useStore();
+  const { guild, favorites, isFavorite, addFavorites } = useStore();
   const toast = useToast();
   const [playlists, setPlaylists] = useState<PlaylistSummary[] | null>(null);
   const [creating, setCreating] = useState(false);
@@ -35,10 +36,7 @@ function PickerModal({ tracks, suggestedName, onClose }: { tracks: TrackInfo[]; 
   useEffect(() => {
     if (!guild) return;
     api<PlaylistSummary[]>(`/guilds/${guild.id}/playlists`)
-      .then((list) => {
-        setPlaylists(list);
-        if (list.length === 0) setCreating(true);
-      })
+      .then(setPlaylists)
       .catch((e) => toast(errorMessage(e), 'error'));
   }, [guild, toast]);
 
@@ -56,6 +54,13 @@ function PickerModal({ tracks, suggestedName, onClose }: { tracks: TrackInfo[]; 
     } finally {
       setBusy(false);
     }
+  }
+
+  function addToFavorites() {
+    setBusy(true);
+    addFavorites(tracks)
+      .then(onClose, () => {})
+      .finally(() => setBusy(false));
   }
 
   async function create(e: FormEvent) {
@@ -83,11 +88,9 @@ function PickerModal({ tracks, suggestedName, onClose }: { tracks: TrackInfo[]; 
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Soirée du vendredi" autoFocus />
           </label>
           <div className="row end">
-            {playlists && playlists.length > 0 && (
-              <button type="button" className="btn ghost" onClick={() => setCreating(false)}>
-                Retour
-              </button>
-            )}
+            <button type="button" className="btn ghost" onClick={() => setCreating(false)}>
+              Retour
+            </button>
             <button className="btn primary" disabled={busy || !name.trim()}>
               {busy ? <Spinner size={16} /> : <Plus size={16} />} Créer et ajouter
             </button>
@@ -103,6 +106,16 @@ function PickerModal({ tracks, suggestedName, onClose }: { tracks: TrackInfo[]; 
           </button>
           {!playlists && <Spinner />}
           <div className="picker-list">
+            {!tracks.every((t) => isFavorite(t.url)) && (
+              <button className="picker-item" disabled={busy} onClick={addToFavorites}>
+                <FavoritesCover size={44} rounded="sm" />
+                <span className="picker-text">
+                  <strong>Favoris</strong>
+                  <span className="muted">{plural(favorites?.length ?? 0, 'titre', 'titres')}, rien qu’à toi</span>
+                </span>
+                <Heart size={18} className="muted" />
+              </button>
+            )}
             {playlists?.map((p) => (
               <button key={p.id} className="picker-item" disabled={busy} onClick={() => addTo(p)}>
                 <Cover images={p.covers} size={44} rounded="sm" />

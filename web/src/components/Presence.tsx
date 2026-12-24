@@ -1,4 +1,6 @@
 import { Globe, Headphones } from 'lucide-react';
+import { useSoundMotion } from '../lib/frame';
+import { sound } from '../lib/sound';
 import { useStore } from '../lib/store';
 import type { UserRef } from '../lib/types';
 import { Avatar } from './ui';
@@ -26,6 +28,12 @@ export function AvatarStack({ users, max = 6, size = 28 }: { users: UserRef[]; m
 export function Presence() {
   const { presence, player } = useStore();
   const { listeners, viewers } = presence;
+  // Au salon vocal, tout le monde danse.
+  const crowd = useSoundMotion<HTMLDivElement>((el) => {
+    el.querySelectorAll<HTMLElement>('.avatar-stack-item').forEach((avatar, i) => {
+      avatar.style.transform = `translateY(${-7 * (i % 2 ? sound.mid : sound.bass)}px)`;
+    });
+  });
   return (
     <section className="presence">
       <div className="presence-group">
@@ -33,7 +41,7 @@ export function Presence() {
           <Headphones size={15} /> {player?.voiceChannel ? `Dans ${player.voiceChannel.name}` : 'Salon vocal'}
         </span>
         {listeners.length > 0 ? (
-          <div className="presence-people">
+          <div className="presence-people" ref={crowd}>
             <AvatarStack users={listeners} max={8} />
             <span className="muted small presence-names">{listeners.map((u) => u.name).join(', ')}</span>
           </div>

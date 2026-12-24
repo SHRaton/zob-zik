@@ -19,6 +19,13 @@ export function formatDate(ts: number): string {
   return dateFmt.format(new Date(ts));
 }
 
+/** « 24 déc. », avec l'année seulement si ce n'est pas celle-ci. */
+export function formatShortDate(ts: number): string {
+  const date = new Date(ts);
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year });
+}
+
 const rtf = new Intl.RelativeTimeFormat('fr', { numeric: 'auto' });
 export function formatRelative(ts: number): string {
   const diff = (ts - Date.now()) / 1000;

@@ -3,10 +3,10 @@ import { z } from 'zod';
 import * as db from '../db.js';
 import { canManageGuild, client, isGuildMember, listUserGuilds } from '../discord/bot.js';
 import { ensureVoice } from '../player/voice.js';
-import type { GuildPlayer } from '../player/GuildPlayer.js';
+import type { GuildPlayer, PlayerSource } from '../player/GuildPlayer.js';
 import { players } from '../player/manager.js';
 import { broadcastPlaylists, recordActivity, type ActivityKind } from '../realtime.js';
-import { HttpError } from '../types.js';
+import { HttpError, type TrackInfo } from '../types.js';
 import { assertHttpUrl, prepareAudio, resolveUrl, search } from '../youtube.js';
 import { currentUser, requireAuth } from './auth.js';
 
@@ -57,9 +57,10 @@ apiRouter.get('/favorites', (_req, res) => {
 });
 
 apiRouter.post('/favorites', (req, res) => {
-  const { track } = z.object({ track: trackSchema }).parse(req.body);
-  assertHttpUrl(track.url);
-  db.addFavorite(currentUser(res).id, track);
+  const body = z.union([z.object({ track: trackSchema }), z.object({ tracks: tracksSchema })]).parse(req.body);
+  const tracks = 'track' in body ? [body.track] : body.tracks;
+  tracks.forEach((t) => assertHttpUrl(t.url));
+  db.addFavorites(currentUser(res).id, tracks);
   res.json(db.listFavorites(currentUser(res).id));
 });
 
@@ -110,24 +111,41 @@ guildRouter.post('/player/add', async (req, res) => {
   res.json(player.toJSON());
 });
 
+const collectionSchema = z.object({ shuffle: z.boolean().default(false), mode: z.enum(['replace', 'queue']) });
+
+/** Lance une playlist ou des favoris à la place de la file, ou les ajoute à la fin. */
+async function playCollection(
+  res: Response,
+  tracks: TrackInfo[],
+  source: PlayerSource,
+  { shuffle, mode }: z.infer<typeof collectionSchema>,
+): Promise<void> {
+  const player = playerFor(res);
+  const user = currentUser(res);
+  if (!player.connected && !shuffle) prepareAudio(tracks.slice(0, 1));
+  await ensureVoice(player, user.id, mode === 'replace');
+  if (mode === 'replace') player.playList(tracks, user, source, { shuffle });
+  else player.add(tracks, user, 'queue');
+  const verb = mode === 'replace' ? 'play' : 'add';
+  recordActivity(guildId(res), user, `${verb}-${source.type}`, source.type === 'playlist' ? source.name : null, tracks.length);
+  res.json(player.toJSON());
+}
+
 guildRouter.post('/player/playlist', async (req, res) => {
-  const body = z
-    .object({ playlistId: z.number().int(), shuffle: z.boolean().default(false), mode: z.enum(['replace', 'queue']) })
-    .parse(req.body);
+  const body = collectionSchema.extend({ playlistId: z.number().int() }).parse(req.body);
   const playlist = db.getPlaylist(guildId(res), body.playlistId);
   if (!playlist) throw new HttpError(404, 'Playlist introuvable.');
   if (playlist.tracks.length === 0) throw new HttpError(400, 'Cette playlist est vide.');
-  const player = playerFor(res);
+  await playCollection(res, playlist.tracks, { type: 'playlist', id: playlist.id, name: playlist.name }, body);
+});
+
+/** Les favoris de la personne qui demande, et d'elle seule. */
+guildRouter.post('/player/favorites', async (req, res) => {
+  const body = collectionSchema.parse(req.body);
   const user = currentUser(res);
-  if (!player.connected && !body.shuffle) prepareAudio(playlist.tracks.slice(0, 1));
-  await ensureVoice(player, user.id, body.mode === 'replace');
-  if (body.mode === 'replace') {
-    player.playList(playlist.tracks, user, { type: 'playlist', id: playlist.id, name: playlist.name }, { shuffle: body.shuffle });
-  } else {
-    player.add(playlist.tracks, user, 'queue');
-  }
-  recordActivity(guildId(res), user, body.mode === 'replace' ? 'play-playlist' : 'add-playlist', playlist.name, playlist.tracks.length);
-  res.json(player.toJSON());
+  const tracks = db.listFavorites(user.id);
+  if (tracks.length === 0) throw new HttpError(400, 'Tu n’as pas encore de favoris.');
+  await playCollection(res, tracks, { type: 'favorites', id: user.id, name: `Favoris de ${user.name}` }, body);
 });
 
 const simpleActions: Record<string, { needsVoice: boolean; run: (p: GuildPlayer, body: any) => void }> = {

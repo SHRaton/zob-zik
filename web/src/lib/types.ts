@@ -6,6 +6,13 @@ export interface TrackInfo {
   thumbnail: string | null;
 }
 
+/** Titre favori de la personne connectée. */
+export interface Favorite extends TrackInfo {
+  /** Voir `trackKey`. */
+  key: string;
+  addedAt: number;
+}
+
 export interface UserRef {
   id: string;
   name: string;
@@ -42,7 +49,8 @@ export interface PlayerState {
   volume: number;
   position: number;
   positionAt: number;
-  source: { type: 'playlist'; id: number; name: string } | null;
+  /** D'où viennent les titres. Pour des favoris, `id` est la personne à qui ils sont. */
+  source: { type: 'playlist'; id: number; name: string } | { type: 'favorites'; id: string; name: string } | null;
   /** Ajouté côté client : instant de réception (horloge locale). */
   receivedAt?: number;
 }
@@ -88,8 +96,10 @@ export interface Presence {
 export type ActivityKind =
   | 'add'
   | 'add-playlist'
+  | 'add-favorites'
   | 'play'
   | 'play-playlist'
+  | 'play-favorites'
   | 'skip'
   | 'previous'
   | 'pause'

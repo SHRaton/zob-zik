@@ -19,8 +19,10 @@ export interface PresenceState {
 export type ActivityKind =
   | 'add'
   | 'add-playlist'
+  | 'add-favorites'
   | 'play'
   | 'play-playlist'
+  | 'play-favorites'
   | 'skip'
   | 'previous'
   | 'pause'
@@ -123,6 +125,8 @@ export function attachRealtime(server: HttpServer): void {
     broadcastPresence(guildId); // le bot a pu rejoindre / quitter un salon
   });
   players.onNotice((guildId, message) => io?.to(room(guildId)).emit('player:notice', { message }));
+  // « volatile » : ces mesures ne servent qu'à l'instant présent, une connexion lente peut en sauter.
+  players.onSound((guildId, sound) => io?.to(room(guildId)).volatile.emit('sound', sound));
 }
 
 export function broadcastPlaylists(guildId: string, playlistId?: number): void {

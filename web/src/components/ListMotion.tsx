@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react';
+import { effects } from '../lib/effects';
 
 interface Props {
   /** Identifiants des éléments, dans l'ordre. Chacun doit porter le sien dans l'attribut `data-key`. */
@@ -42,7 +43,7 @@ export class ListMotion extends Component<Props, object, Snapshot | null> {
 
   override getSnapshotBeforeUpdate(prev: Props): Snapshot | null {
     if (prev.ids.join() === this.props.ids.join()) return null;
-    if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    if (document.hidden || effects.calm) return null;
     // Titre déplacé à la main : la liste suit déjà la souris.
     if (this.box.current!.querySelector('.dragging')) return null;
     return { rows: this.measure(), height: this.box.current!.offsetHeight };

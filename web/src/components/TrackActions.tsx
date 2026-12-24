@@ -1,18 +1,21 @@
 import { ListEnd, ListPlus, ListStart, MoreHorizontal, Play, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { formatTime } from '../lib/format';
-import { prepareOnHover } from '../lib/prepare';
-import { markMenuDismissed, rowClick } from '../lib/rowClick';
+import { markMenuDismissed } from '../lib/rowClick';
 import { useStore } from '../lib/store';
 import type { TrackInfo } from '../lib/types';
+import { FavoriteButton } from './FavoriteButton';
 import { usePlaylistPicker } from './PlaylistPicker';
-import { Spinner } from './ui';
+import { TrackRow } from './TrackRow';
 
 export interface MenuItem {
   icon: ReactNode;
   label: string;
   onClick: () => void;
   danger?: boolean;
+  /** Petite explication sous le nom. */
+  hint?: string;
+  /** Choix parmi plusieurs : celui-ci est-il sélectionné ? */
+  checked?: boolean;
 }
 
 /** Affiche le menu par-dessus toute la page, sous son bouton, ou au-dessus s'il manque de place. */
@@ -24,9 +27,10 @@ function showMenu(menu: HTMLDivElement | null) {
   const fitsBelow = button.bottom + gap + menu.offsetHeight < window.innerHeight;
   menu.style.top = `${fitsBelow ? button.bottom + gap : Math.max(gap, button.top - gap - menu.offsetHeight)}px`;
   menu.style.left = `${Math.max(gap, button.right - menu.offsetWidth)}px`;
+  menu.style.transformOrigin = fitsBelow ? 'top right' : 'bottom right';
 }
 
-export function Menu({ items, label = 'Plus d’actions' }: { items: MenuItem[]; label?: string }) {
+export function Menu({ items, label = 'Plus d’actions', icon = <MoreHorizontal size={18} /> }: { items: MenuItem[]; label?: string; icon?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -55,15 +59,16 @@ export function Menu({ items, label = 'Plus d’actions' }: { items: MenuItem[];
   }, [open]);
   return (
     <div className="menu-wrap" ref={ref}>
-      <button className="icon-btn" aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <MoreHorizontal size={18} />
+      <button className="icon-btn" title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {icon}
       </button>
       {open && (
-        <div className="menu" role="menu" popover="manual" ref={showMenu}>
+        <div className="menu" role="menu" aria-label={label} popover="manual" ref={showMenu}>
           {items.map((item) => (
             <button
               key={item.label}
-              role="menuitem"
+              role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+              aria-checked={item.checked}
               className={item.danger ? 'danger' : undefined}
               onClick={() => {
                 setOpen(false);
@@ -71,7 +76,14 @@ export function Menu({ items, label = 'Plus d’actions' }: { items: MenuItem[];
               }}
             >
               {item.icon}
-              {item.label}
+              {item.hint ? (
+                <span>
+                  {item.label}
+                  <span className="menu-hint">{item.hint}</span>
+                </span>
+              ) : (
+                item.label
+              )}
             </button>
           ))}
         </div>
@@ -92,7 +104,7 @@ export function useTrackMenu() {
   ];
 }
 
-export function TrackResult({ track, index, onPlayed }: { track: TrackInfo; index?: number; onPlayed: () => void }) {
+export function TrackResult({ track, index, onPlayed }: { track: TrackInfo; index?: number; onPlayed?: () => void }) {
   const { addTracks } = useStore();
   const menu = useTrackMenu();
   const [starting, setStarting] = useState(false);
@@ -106,25 +118,17 @@ export function TrackResult({ track, index, onPlayed }: { track: TrackInfo; inde
   }
 
   return (
-    <div className={`track-row playable ${starting ? 'starting' : ''}`} onClick={rowClick(play)} {...prepareOnHover(track)}>
-      {index !== undefined && <span className="track-index">{index + 1}</span>}
-      <button className="track-thumb" onClick={play} aria-label={`Lire ${track.title}`}>
-        {track.thumbnail ? <img src={track.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
-        <span className="track-thumb-play">{starting ? <Spinner size={18} /> : <Play size={18} fill="currentColor" />}</span>
+    <TrackRow
+      track={track}
+      before={index !== undefined && <span className="track-index">{index + 1}</span>}
+      onPlay={play}
+      starting={starting}
+    >
+      <FavoriteButton track={track} />
+      <button className="icon-btn" title="Ajouter à la file" aria-label="Ajouter à la file" onClick={() => void addTracks([track], 'queue').catch(() => {})}>
+        <Plus size={18} />
       </button>
-      <div className="track-main">
-        <div className="track-title" title={track.title}>
-          {track.title}
-        </div>
-        <div className="track-sub">{track.author}</div>
-      </div>
-      <span className="track-duration">{track.duration ? formatTime(track.duration) : 'Live'}</span>
-      <div className="track-actions">
-        <button className="icon-btn" title="Ajouter à la file" aria-label="Ajouter à la file" onClick={() => void addTracks([track], 'queue').catch(() => {})}>
-          <Plus size={18} />
-        </button>
-        <Menu items={menu(track, play)} />
-      </div>
-    </div>
+      <Menu items={menu(track, play)} />
+    </TrackRow>
   );
 }

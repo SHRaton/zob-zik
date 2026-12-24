@@ -6,4 +6,8 @@ export default defineConfig({
   base: process.env.VITE_BASE ?? '/',
   plugins: [react()],
   server: { port: 5173, strictPort: true },
+  build: {
+    // Les paquets à part : ils changent rarement, le navigateur les garde d'une mise à jour du site à l'autre.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'paquets', test: /node_modules/ }] } } },
+  },
 });

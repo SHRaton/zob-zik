@@ -1,4 +1,18 @@
 /* ZOBZIK — gris foncé et sable (inspiration Dune) */
+
+/* Teinte de l'accent : sable, puis celle de la pochette pendant la lecture (lib/accent.ts). */
+@property --tint-a {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.0078;
+}
+
+@property --tint-b {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.0727;
+}
+
 :root {
   color-scheme: dark;
 
@@ -14,12 +28,15 @@
   --text-2: #b8ad9b;
   --text-3: #7c7366;
 
-  --sand: #d9bf8c;
-  --sand-bright: #ead5aa;
-  --sand-deep: #b39566;
-  --sand-soft: rgba(217, 191, 140, 0.12);
-  --sand-line: rgba(217, 191, 140, 0.28);
-  --sand-ink: #1e1a13;
+  --sand: oklab(0.815 var(--tint-a) var(--tint-b));
+  --sand-bright: oklab(0.88 calc(var(--tint-a) * 0.83) calc(var(--tint-b) * 0.83));
+  --sand-deep: oklab(0.686 var(--tint-a) var(--tint-b));
+  --sand-soft: oklab(0.815 var(--tint-a) var(--tint-b) / 0.12);
+  --sand-line: oklab(0.815 var(--tint-a) var(--tint-b) / 0.28);
+  --sand-ink: oklab(0.22 calc(var(--tint-a) * 0.2) calc(var(--tint-b) * 0.2));
+  /* Par paliers : toute la page est redessinée à chacun. */
+  transition: --tint-a 1.2s steps(24), --tint-b 1.2s steps(24);
+
   --spice: #c97a45;
   --danger: #df7660;
   --success: #a7c08a;
@@ -198,7 +215,7 @@ p {
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.95);
 }
 
 .btn.primary {
@@ -244,8 +261,12 @@ p {
   height: 36px;
   border-radius: 999px;
   color: var(--text-2);
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s, transform 0.15s;
   flex-shrink: 0;
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.88);
 }
 
 .icon-btn.small {
@@ -385,6 +406,18 @@ textarea {
   background: radial-gradient(circle at 30% 20%, #3a332a, var(--surface-2) 70%);
 }
 
+.cover-favorites {
+  display: grid;
+  place-items: center;
+  color: #ffe9dc;
+  background: radial-gradient(circle at 30% 15%, #e2905c, var(--spice) 45%, #7d3f1f);
+}
+
+.cover-favorites svg {
+  width: 42%;
+  height: auto;
+}
+
 .r-sm {
   border-radius: 6px;
 }
@@ -449,7 +482,14 @@ textarea {
   height: 8px;
   border-radius: 50%;
   background: var(--sand);
-  box-shadow: 0 0 0 5px var(--bg), 0 0 0 6px var(--sand-line);
+}
+
+.logo-mark::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 1px solid var(--sand-line);
 }
 
 .logo-text {
@@ -469,7 +509,7 @@ textarea {
   grid-template-rows: minmax(0, 1fr) var(--player-h);
   height: 100dvh;
   background:
-    radial-gradient(1200px 420px at 70% -10%, rgba(217, 191, 140, 0.07), transparent 70%),
+    radial-gradient(1200px 420px at 70% -10%, color-mix(in oklab, var(--sand) 7%, transparent), transparent 70%),
     var(--bg);
 }
 
@@ -490,7 +530,7 @@ textarea {
 
 .main {
   grid-row: 1;
-  overflow-y: auto;
+  overflow: hidden auto;
 }
 
 .page {
@@ -531,6 +571,7 @@ textarea {
   padding: 2px 0;
   font-weight: 700;
   font-size: 14px;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -555,12 +596,27 @@ textarea {
 }
 
 .nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  --gap: 2px;
+  position: relative;
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: var(--gap);
+}
+
+/* La pastille de l'onglet actif : une seule, qui glisse de l'un à l'autre. */
+.nav::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc((100% - var(--gap)) / 2);
+  border-radius: 10px;
+  background: var(--sand-soft);
+  transform: translateY(calc(var(--active) * (100% + var(--gap))));
+  transition: transform 0.4s cubic-bezier(0.3, 1.35, 0.5, 1);
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -572,12 +628,18 @@ textarea {
 }
 
 .nav-item:hover {
-  background: var(--surface);
   color: var(--text);
 }
 
+.nav-item svg {
+  transition: transform 0.35s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+.nav-item:hover svg {
+  transform: rotate(-10deg) scale(1.15);
+}
+
 .nav-item.active {
-  background: var(--sand-soft);
   color: var(--sand);
 }
 
@@ -604,7 +666,17 @@ textarea {
 
 .dot.live {
   background: var(--success);
-  box-shadow: 0 0 0 4px rgba(167, 192, 138, 0.18);
+  animation: ping 0.9s ease-out 2;
+}
+
+/* Le bot vient de rejoindre le salon. */
+@keyframes ping {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 12px transparent;
+  }
 }
 
 .dot.off {
@@ -648,20 +720,44 @@ textarea {
 .pb-track {
   display: flex;
   align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pb-track-link {
+  display: flex;
+  align-items: center;
   gap: 14px;
   min-width: 0;
 }
 
 .pb-thumb {
+  position: relative;
   width: 56px;
   height: 56px;
   border-radius: 10px;
-  object-fit: cover;
+  overflow: hidden;
   flex-shrink: 0;
   background: var(--surface-2);
 }
 
+.pb-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* L'ancien et le nouveau titre se croisent au même endroit. */
 .pb-meta {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pb-meta > * {
+  grid-area: 1 / 1;
   min-width: 0;
 }
 
@@ -695,6 +791,7 @@ textarea {
 }
 
 .play-btn {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
@@ -702,12 +799,60 @@ textarea {
   border-radius: 50%;
   background: var(--sand);
   color: var(--sand-ink);
-  transition: transform 0.1s, background 0.15s;
+  transition: transform 0.25s cubic-bezier(0.3, 1.8, 0.5, 1), background 0.15s;
 }
 
 .play-btn:hover:not(:disabled) {
   background: var(--sand-bright);
-  transform: scale(1.05);
+  transform: scale(1.08);
+}
+
+.play-btn:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+/* Lecture et pause l'une sur l'autre : l'une tourne et s'efface, l'autre prend sa place. */
+.play-btn svg {
+  grid-area: 1 / 1;
+  transition: transform 0.25s, opacity 0.15s;
+}
+
+.play-btn .lucide-pause,
+.play-btn.playing .lucide-play {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.4);
+}
+
+.play-btn.playing .lucide-pause {
+  opacity: 1;
+  transform: none;
+}
+
+.play-btn.loading::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--sand);
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+
+/* « Suivant » et « Précédent » partent dans leur sens. */
+.pb-controls svg {
+  transition: transform 0.35s cubic-bezier(0.3, 2.2, 0.5, 1);
+}
+
+.go-forward:active svg {
+  transform: translateX(5px);
+}
+
+.go-back:active svg {
+  transform: translateX(-5px);
+}
+
+.toggle:active svg {
+  transform: rotate(-25deg);
 }
 
 .pb-progress {
@@ -720,7 +865,7 @@ textarea {
 
 .time {
   font-size: 12px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
   min-width: 38px;
   text-align: center;
@@ -731,6 +876,70 @@ textarea {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* La vague est dessinée ; le vrai curseur, invisible, est posé dessus (clavier et lecteurs d'écran compris). */
+.progress {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}
+
+.progress canvas,
+.progress-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.progress-input {
+  appearance: none;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.progress-input:disabled {
+  cursor: default;
+}
+
+.progress-input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 26px;
+}
+
+.progress-input::-moz-range-thumb {
+  width: 12px;
+  height: 26px;
+  border: none;
+  background: none;
+}
+
+.time-bubble {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--surface-3);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: pop-in 0.12s ease-out;
+}
+
+/* Pochette qui rejoint le lecteur (lib/fly.ts). */
+.flying-cover {
+  position: fixed;
+  z-index: 55;
+  object-fit: cover;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
 }
 
 /* Sliders */
@@ -826,6 +1035,23 @@ textarea {
   .track-row.playable:hover .track-title {
     color: var(--sand-bright);
   }
+
+  /* Titre trop long : il défile pour se lire en entier. */
+  .track-row:hover .track-title > span {
+    display: inline-block;
+    animation: read-on 5s 0.4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes read-on {
+  from,
+  15% {
+    transform: none;
+  }
+  85%,
+  to {
+    transform: translateX(min(0px, 100cqw - 100%));
+  }
 }
 
 .track-row.playable {
@@ -885,6 +1111,7 @@ textarea {
 }
 
 .track-title {
+  container-type: inline-size;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -897,6 +1124,11 @@ textarea {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Sur téléphone, la durée passe à côté de l'auteur pour laisser la place au titre. */
+.track-sub-duration {
+  display: none;
 }
 
 .track-by {
@@ -961,38 +1193,106 @@ textarea {
   position: relative; /* repère des titres qui s'effacent */
 }
 
-/* Égaliseur animé */
+/* Lignes grisées : les titres arrivent. */
+.skeleton .track-row {
+  animation: skeleton 0.8s ease-in-out infinite alternate;
+}
+
+.skeleton-text {
+  flex: 1;
+  height: 32px;
+  border-radius: 6px;
+  background: linear-gradient(var(--surface-3) 0 0) 0 0 / 55% 14px no-repeat, linear-gradient(var(--surface-2) 0 0) 0 100% / 30% 11px no-repeat;
+}
+
+.skeleton .track-thumb {
+  background: var(--surface-3);
+}
+
+@keyframes skeleton {
+  from {
+    opacity: 0.35;
+  }
+}
+
+/* Égaliseur : les vrais niveaux du son */
 .eq {
   display: inline-flex;
   align-items: flex-end;
   gap: 2px;
-  height: 14px;
+  height: 16px;
 }
 
 .eq i {
-  width: 3px;
-  height: 14px;
+  width: 4px;
+  height: 16px;
   background: var(--sand);
   border-radius: 1px;
-  transform: scaleY(0.28);
+  transform: scaleY(0.25);
   transform-origin: bottom;
 }
 
-.eq.on i {
-  animation: eq 0.9s ease-in-out infinite;
+/* Cœur */
+
+.fav-btn {
+  position: relative;
 }
 
-.eq.on i:nth-child(2) {
-  animation-delay: -0.3s;
+.fav-btn.on,
+.fav-btn.on:hover:not(:disabled) {
+  color: var(--spice);
 }
 
-.eq.on i:nth-child(3) {
-  animation-delay: -0.6s;
+.fav-btn:active svg {
+  transform: scale(0.8);
 }
 
-@keyframes eq {
-  50% {
-    transform: none;
+.fav-btn svg {
+  transition: transform 0.35s cubic-bezier(0.3, 2.4, 0.5, 1);
+}
+
+/* Il éclate quand on l'allume : un anneau et des grains de sable. */
+.fav-burst,
+.fav-burst::before {
+  position: absolute;
+  inset: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.fav-burst {
+  color: var(--spice);
+  animation: burst 0.6s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+
+.fav-burst::before {
+  content: '';
+  box-shadow: inset 0 0 0 0.4px currentColor;
+  animation: burst-ring 0.45s ease-out both;
+}
+
+@keyframes burst {
+  from {
+    box-shadow: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0;
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    box-shadow:
+      0 -22px 0 -1px, 16px -15px var(--sand), 22px 1px 0 -1px, 15px 17px var(--sand),
+      0 22px 0 -1px, -16px 15px var(--sand), -22px -1px 0 -1px, -15px -17px var(--sand);
+  }
+}
+
+@keyframes burst-ring {
+  to {
+    opacity: 0;
+    transform: scale(9);
   }
 }
 
@@ -1010,6 +1310,14 @@ textarea {
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
+  animation: pop-in 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
 }
 
 .menu button {
@@ -1030,6 +1338,23 @@ textarea {
 
 .menu button.danger {
   color: var(--danger);
+}
+
+.menu-hint {
+  display: block;
+  max-width: 250px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.menu-check {
+  flex-shrink: 0;
+  color: var(--sand);
+}
+
+[aria-checked='false'] > .menu-check {
+  visibility: hidden;
 }
 
 /* ---------- Panneaux ---------- */
@@ -1069,29 +1394,106 @@ textarea {
 }
 
 .now-art {
-  width: 240px;
+  --size: 240px;
+  width: var(--size);
   aspect-ratio: 1;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
+  position: relative;
   flex-shrink: 0;
-  background: var(--surface-2);
+  margin-right: calc(var(--size) * 0.4); /* la place du vinyle, une fois sorti */
+}
+
+.now-beat,
+.now-tilt,
+.now-cover,
+.vinyl,
+.vinyl-disc,
+.now-glare {
+  position: absolute;
+  inset: 0;
+}
+
+.now-cover {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  color: var(--sand-deep);
+  background: radial-gradient(circle at 30% 20%, #3a332a, var(--surface-2) 70%);
   box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border);
 }
 
-.now-art img {
+.now-cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  animation: fade-in 0.6s ease;
 }
 
-.now-art-empty {
-  width: 100%;
-  height: 100%;
+.now-glare {
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.now-art:hover .now-glare {
+  opacity: 1;
+}
+
+/* Lueur qui gonfle avec les graves. Un dégradé, pas un flou : le flou serait recalculé à chaque image. */
+.now-halo {
+  position: absolute;
+  inset: -55%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--sand) 55%, transparent), color-mix(in oklab, var(--sand) 16%, transparent) 55%, transparent);
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+.vinyl {
+  inset: 3%;
+  border-radius: 50%;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+/* Reflet : il reste en place pendant que le disque tourne dessous. */
+.vinyl::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 20deg,
+    transparent 4%,
+    rgb(255 255 255 / 0.16) 10%,
+    transparent 17% 53%,
+    rgb(255 255 255 / 0.12) 60%,
+    transparent 68%
+  );
+}
+
+.vinyl-disc {
   display: grid;
   place-items: center;
-  color: var(--sand-deep);
-  background: radial-gradient(circle at 30% 20%, #3a332a, var(--surface-2) 70%);
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, transparent 97%, var(--sand-line) 98%),
+    repeating-radial-gradient(circle, #14110e 0 2px, #26211b 3px 4px);
+}
+
+.vinyl-disc img {
+  width: 40%;
+  height: 40%;
+  object-fit: cover;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px var(--sand-deep);
+}
+
+/* L'axe du disque. */
+.vinyl-disc::after {
+  content: '';
+  position: absolute;
+  width: 4%;
+  height: 4%;
+  border-radius: 50%;
+  background: var(--bg);
 }
 
 .now-info {
@@ -1099,7 +1501,24 @@ textarea {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  animation: rise-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.now-info > :not(.now-title) {
+  animation: rise-in 0.5s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.word {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  animation: word-in 0.55s calc(min(var(--i), 12) * 45ms) cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+}
+
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.7em) rotate(5deg);
+  }
 }
 
 @keyframes fade-in {
@@ -1203,7 +1622,14 @@ textarea {
   color: var(--sand);
 }
 
-/* ---------- Ambiance : pochette floutée et ondes ---------- */
+/* Sur une seule colonne, l'activité est au-dessus de la file : elle reste courte. */
+@media (max-width: 1199px) {
+  .activity-item:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+/* ---------- Ambiance : pochette floutée, dunes et ondes ---------- */
 
 .backdrop,
 .sound-waves {
@@ -1269,7 +1695,13 @@ textarea {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
-  animation: rise-in 0.2s ease-out;
+}
+
+/* Les résultats arrivent en cascade. */
+.add-panel .track-row,
+.playlist-card {
+  animation: rise-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(min(sibling-index(), 12) * 35ms);
 }
 
 .search-field {
@@ -1280,11 +1712,35 @@ textarea {
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.25s;
 }
 
 .search-field:focus-within {
   border-color: var(--sand);
+  box-shadow: 0 0 0 4px var(--sand-soft), 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.search-field svg {
+  flex-shrink: 0;
+}
+
+kbd {
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.search-field:focus-within kbd {
+  display: none;
+}
+
+@media (hover: none) {
+  kbd {
+    display: none;
+  }
 }
 
 .search-field input {
@@ -1308,7 +1764,7 @@ textarea {
   flex-wrap: wrap;
   padding: 22px 24px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(120deg, rgba(217, 191, 140, 0.14), rgba(201, 122, 69, 0.06)), var(--surface);
+  background: linear-gradient(120deg, var(--sand-soft), transparent), var(--surface);
   border: 1px solid var(--sand-line);
 }
 
@@ -1333,17 +1789,30 @@ textarea {
   border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--border);
-  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+  transition: background 0.2s, border-color 0.2s, transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow 0.3s;
 }
 
 .playlist-card:hover {
   background: var(--surface-2);
   border-color: var(--sand-line);
-  transform: translateY(-2px);
+  transform: translateY(-6px);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.4);
+}
+
+.playlist-card:active {
+  transform: scale(0.98);
 }
 
 .playlist-card-cover {
   position: relative;
+}
+
+.playlist-card .cover > * {
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.playlist-card:hover .cover > * {
+  transform: scale(1.07);
 }
 
 .card-play {
@@ -1482,8 +1951,7 @@ textarea {
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(10, 9, 8, 0.7);
-  backdrop-filter: blur(4px);
+  background: rgba(10, 9, 8, 0.78);
 }
 
 .modal {
@@ -1568,42 +2036,78 @@ textarea {
 
 /* ---------- Toasts ---------- */
 
-.toasts {
-  position: fixed;
-  right: 20px;
-  bottom: calc(var(--player-h) + 16px);
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+/* « body » : sonner ajoute ses styles après les nôtres, il faut peser plus lourd qu'eux. */
+body [data-sonner-toaster][data-sonner-theme] {
+  --normal-bg: var(--surface-3);
+  --normal-border: var(--sand-line);
+  --normal-text: var(--text);
+  --border-radius: 14px;
+  font-family: var(--font);
 }
 
-.toast {
+body [data-sonner-toast][data-styled='true'] {
+  gap: 12px;
   padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--surface-3);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow);
   font-size: 14px;
+  box-shadow: var(--shadow);
+}
+
+body [data-sonner-toast][data-styled='true'] [data-title] {
   font-weight: 600;
-  animation: toast-in 0.2s ease-out;
+  overflow-wrap: anywhere;
 }
 
-.toast-success {
-  border-color: var(--sand-line);
+body [data-sonner-toast][data-styled='true'] [data-icon] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  color: var(--sand);
 }
 
-.toast-error {
-  border-color: rgba(223, 118, 96, 0.5);
-  color: #f3c1b5;
+body [data-sonner-toast][data-styled='true'][data-type='error'] {
+  --normal-border: rgba(223, 118, 96, 0.5);
 }
 
-@keyframes toast-in {
+body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
+  color: var(--danger);
+}
+
+.toast-cover {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+/* ---------- Changement de page ---------- */
+
+.main.forward {
+  --from: 48px;
+}
+
+.main.back {
+  --from: -48px;
+}
+
+.main:is(.forward, .back) > * {
+  animation: page-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes page-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateX(var(--from));
   }
+}
+
+/* La pochette de la carte devient celle de la page. Pendant le trajet, les clics passent au travers. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(.cover-move) {
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* ---------- Connexion ---------- */
@@ -1615,22 +2119,11 @@ textarea {
   place-items: center;
   padding: 24px 16px;
   overflow: hidden;
-  background: radial-gradient(900px 500px at 50% 110%, rgba(217, 191, 140, 0.16), transparent 70%), var(--bg);
-}
-
-.login-dunes {
-  position: absolute;
-  inset: auto -10% 0 -10%;
-  height: 38vh;
-  background:
-    radial-gradient(60% 90% at 20% 100%, rgba(179, 149, 102, 0.22), transparent 70%),
-    radial-gradient(55% 80% at 75% 105%, rgba(201, 122, 69, 0.14), transparent 70%),
-    radial-gradient(80% 70% at 50% 120%, rgba(217, 191, 140, 0.18), transparent 70%);
-  pointer-events: none;
+  isolation: isolate; /* comme .app : le décor reste devant ce fond */
+  background: radial-gradient(900px 500px at 50% 110%, color-mix(in oklab, var(--sand) 16%, transparent), transparent 70%), var(--bg);
 }
 
 .login-card {
-  position: relative;
   max-width: 480px;
   display: flex;
   flex-direction: column;
@@ -1662,6 +2155,9 @@ textarea {
 /* ---------- Responsive ---------- */
 
 @media (max-width: 960px) {
+  .now-art {
+    --size: 180px;
+  }
   .player-bar {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
@@ -1717,12 +2213,18 @@ textarea {
 
   .nav {
     order: 3;
-    flex-direction: row;
+    grid-template-columns: 1fr 1fr;
     width: 100%;
   }
 
+  .nav::before {
+    inset: 0 auto 0 0;
+    width: calc((100% - var(--gap)) / 2);
+    height: auto;
+    transform: translateX(calc(var(--active) * (100% + var(--gap))));
+  }
+
   .nav-item {
-    flex: 1;
     justify-content: center;
     padding: 8px;
     font-size: 13px;
@@ -1739,8 +2241,13 @@ textarea {
     border: none;
   }
 
-  .sidebar-user-name {
+  .sidebar-user-name,
+  .sidebar-user > .avatar {
     display: none;
+  }
+
+  .sidebar-user {
+    gap: 0;
   }
 
   .main {
@@ -1776,7 +2283,7 @@ textarea {
   }
 
   .now-art {
-    width: min(220px, 60vw);
+    --size: min(210px, 54vw);
   }
 
   .pl-hero > .cover {
@@ -1795,8 +2302,13 @@ textarea {
   }
 
   .track-by,
-  .track-index {
+  .track-index,
+  .track-duration {
     display: none;
+  }
+
+  .track-sub-duration {
+    display: inline;
   }
 
   .playlist-grid {
@@ -1828,12 +2340,25 @@ textarea {
   .activity-item:nth-child(n + 3) {
     display: none;
   }
+}
 
-  .toasts {
-    right: 16px;
-    left: 16px;
-    max-width: none;
+/* Petits téléphones : la place revient au nom du serveur. */
+@media (max-width: 420px) {
+  .guild-icon {
+    display: none;
   }
+}
+
+/* Bougent à chaque image avec le son : gardés tels quels en mémoire, au lieu d'être redessinés à chaque taille. */
+.now-halo,
+.now-beat,
+.vinyl,
+.vinyl-disc,
+.logo-mark span,
+.eq i,
+.presence-people .avatar-stack-item,
+.backdrop canvas {
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1933,6 +2458,10 @@ textarea {
 
 .pl-page {
   position: relative;
+}
+
+.favorites-page {
+  --pl-color: var(--spice);
 }
 
 .pl-glow {
@@ -2165,7 +2694,7 @@ textarea {
   .check-row,
   .form-error,
   .activity-text,
-  .toast {
+  body [data-sonner-toast][data-styled='true'] {
     font-size: 15px;
   }
 
@@ -2219,7 +2748,7 @@ textarea {
   }
 
   .now-art {
-    width: 256px;
+    --size: 256px;
   }
 
   .playlist-grid {

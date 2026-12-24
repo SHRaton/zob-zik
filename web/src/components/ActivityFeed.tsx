@@ -9,8 +9,10 @@ import { Avatar } from './ui';
 const verbs: Record<ActivityKind, string> = {
   add: 'a ajouté',
   'add-playlist': 'a ajouté la playlist',
+  'add-favorites': 'a ajouté ses favoris',
   play: 'a lancé',
   'play-playlist': 'a lancé la playlist',
+  'play-favorites': 'a lancé ses favoris',
   skip: 'a zappé',
   previous: 'a relancé le titre précédent',
   pause: 'a mis en pause',

@@ -1,14 +1,19 @@
 import { Server } from 'lucide-react';
-import { useEffect } from 'react';
+import { ViewTransition, useEffect } from 'react';
 import { Backdrop } from './components/Backdrop';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistPickerProvider } from './components/PlaylistPicker';
 import { Logo, Sidebar } from './components/Sidebar';
 import { SoundWaves } from './components/SoundWaves';
 import { EmptyState, Spinner } from './components/ui';
+import { followCover } from './lib/accent';
 import { useAuth } from './lib/auth';
-import { useRoute } from './lib/router';
+import { wake } from './lib/frame';
+import { href, useLocation } from './lib/router';
+import { useShortcuts } from './lib/shortcuts';
+import { followPlayer, playDemo } from './lib/sound';
 import { StoreProvider, useStore } from './lib/store';
+import { FavoritesPage } from './pages/FavoritesPage';
 import { NowPlayingPage } from './pages/NowPlayingPage';
 import { PlaylistPage } from './pages/PlaylistPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
@@ -33,11 +38,18 @@ export function App() {
 }
 
 function Shell() {
-  const route = useRoute();
-  const { guilds, guild, player } = useStore();
+  const { route, move } = useLocation();
+  const { guilds, guild, player, action } = useStore();
   const track = player?.current?.track;
   const title = track?.title;
+  const cover = track?.thumbnail ?? null;
   const paused = player?.status === 'paused';
+
+  useEffect(() => followCover(cover), [cover]);
+  useEffect(() => {
+    followPlayer(player);
+    wake();
+  }, [player]);
 
   useEffect(() => {
     document.title = title ? `${paused ? '⏸' : '▶'} ${title}` : 'ZOBZIK';
@@ -45,6 +57,12 @@ function Shell() {
       document.title = 'ZOBZIK';
     };
   }, [title, paused]);
+
+  useShortcuts(() => {
+    if (!player?.queue.length) return;
+    const playing = player.status === 'playing' || player.status === 'loading';
+    void action(playing ? 'pause' : 'resume').catch(() => {});
+  });
 
   let content;
   if (!guilds) {
@@ -69,6 +87,9 @@ function Shell() {
       case 'playlists':
         content = <PlaylistsPage />;
         break;
+      case 'favorites':
+        content = <FavoritesPage />;
+        break;
       case 'playlist':
         content = <PlaylistPage key={route.id} id={route.id} />;
         break;
@@ -77,10 +98,14 @@ function Shell() {
 
   return (
     <div className="app">
-      <Backdrop src={(route.name === 'now' && track?.thumbnail) || null} />
-      <SoundWaves playing={player?.status === 'playing'} />
+      <Backdrop src={route.name === 'now' ? cover : null} />
+      <SoundWaves />
       <Sidebar route={route} />
-      <main className="main">{content}</main>
+      {/* Une page, un « main » : le défilement repart d'en haut. « none » : c'est la vraie page qui arrive en glissant,
+          pas une image d'elle, sinon aucun clic ne passerait avant la fin. Seules les pochettes voyagent en image. */}
+      <ViewTransition key={href(route)} default="none">
+        <main className={`main ${move}`}>{content}</main>
+      </ViewTransition>
       <PlayerBar />
     </div>
   );
@@ -88,11 +113,20 @@ function Shell() {
 
 function LoginPage() {
   const { login, error } = useAuth();
+
+  useEffect(() => {
+    playDemo(true);
+    wake();
+    return () => playDemo(false);
+  }, []);
+
   return (
     <div className="login">
-      <div className="login-dunes" aria-hidden />
+      <SoundWaves />
       <div className="login-card">
-        <Logo />
+        <div data-sound-source>
+          <Logo />
+        </div>
         <h1 className="login-title">La playlist du serveur, à plusieurs.</h1>
         <p className="muted">
           Ajoute des sons depuis YouTube, gère la file d’attente et les playlists partagées. Le bot joue tout dans ton salon vocal.

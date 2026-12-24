@@ -1,14 +1,17 @@
-import { ArrowLeft, Check, Copy, GitMerge, ImageUp, ListEnd, ListPlus, Pencil, Play, Plus, Shuffle, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { SearchBox, type SearchOutcome } from '../components/SearchBox';
+import { ArrowLeft, Copy, GitMerge, ImageUp, ListEnd, ListPlus, Pencil, Play, Shuffle, Trash2, X } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import { ViewTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { FavoriteButton } from '../components/FavoriteButton';
 import { SortableList } from '../components/SortableList';
 import { Menu, useTrackMenu } from '../components/TrackActions';
-import { Avatar, Cover, EmptyState, Modal, Spinner, UserChip } from '../components/ui';
+import { TrackRow } from '../components/TrackRow';
+import { TracksPanel } from '../components/TracksPanel';
+import { Cover, EmptyState, Modal, SkeletonRows, Spinner, Totals, UserChip } from '../components/ui';
 import { api } from '../lib/api';
-import { addResultMessage, formatDate, formatLongDuration, formatRelative, formatTime, plural, trackKey } from '../lib/format';
-import { prepare, prepareOnHover } from '../lib/prepare';
+import { addResultMessage, formatDate, formatRelative, plural, trackKey } from '../lib/format';
+import { prepare } from '../lib/prepare';
 import { href, navigate } from '../lib/router';
-import { rowClick } from '../lib/rowClick';
+import { seen } from '../lib/seen';
 import { useStore } from '../lib/store';
 import { errorMessage, useToast } from '../lib/toast';
 import type { AddResult, PlaylistDetail, PlaylistSummary, PlaylistTrack, TrackInfo } from '../lib/types';
@@ -18,12 +21,10 @@ export const PLAYLIST_COLORS = ['#d9bf8c', '#c97a45', '#b5523b', '#9a8f5a', '#6f
 export function PlaylistPage({ id }: { id: number }) {
   const { guild, playlistsVersion, playPlaylist, player } = useStore();
   const toast = useToast();
-  const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null);
+  const [playlist, setPlaylist] = useState(() => seen.playlist(guild?.id, id));
   const [notFound, setNotFound] = useState(false);
   const [editing, setEditing] = useState(false);
   const [merging, setMerging] = useState(false);
-  const [adding, setAdding] = useState<SearchOutcome | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
 
   const base = guild ? `/guilds/${guild.id}/playlists/${id}` : null;
 
@@ -41,6 +42,10 @@ export function PlaylistPage({ id }: { id: number }) {
   }, [base, toast]);
 
   useEffect(load, [load, playlistsVersion]);
+
+  useEffect(() => {
+    if (playlist) seen.keepPlaylist(playlist);
+  }, [playlist]);
 
   // « Lire » démarrera aussitôt.
   const first = playlist?.tracks[0];
@@ -122,9 +127,7 @@ export function PlaylistPage({ id }: { id: number }) {
     );
   }
 
-  const isSource = player?.source?.id === playlist.id;
-  const addedTracks = adding ? (adding.type === 'search' ? adding.tracks : adding.result.tracks) : [];
-  const newTracks = addedTracks.filter((t) => !presentKeys.has(trackKey(t.url)));
+  const isSource = player?.source?.type === 'playlist' && player.source.id === playlist.id;
 
   return (
     <div className="page pl-page" style={{ '--pl-color': playlist.color ?? 'var(--sand)' } as CSSProperties}>
@@ -135,7 +138,9 @@ export function PlaylistPage({ id }: { id: number }) {
 
       <section className="pl-hero">
         <button className="pl-cover-btn" onClick={() => setEditing(true)} aria-label="Changer la pochette">
-          <Cover images={playlist.covers} size={200} rounded="lg" />
+          <ViewTransition name={`pochette-${id}`} share="cover-move" default="none">
+            <Cover images={playlist.covers} size={200} rounded="lg" />
+          </ViewTransition>
           <span className="pl-cover-edit">
             <ImageUp size={22} />
           </span>
@@ -148,8 +153,7 @@ export function PlaylistPage({ id }: { id: number }) {
             <UserChip user={playlist.createdBy} prefix="Créée par" />
             <span className="muted">le {formatDate(playlist.createdAt)}</span>
             <span className="muted">
-              · {plural(playlist.trackCount, 'titre', 'titres')}
-              {playlist.totalDuration > 0 && `, ${formatLongDuration(playlist.totalDuration)}`}
+              · <Totals count={playlist.trackCount} seconds={playlist.totalDuration} />
             </span>
           </div>
           {playlist.updatedBy && playlist.updatedAt - playlist.createdAt > 5000 && (
@@ -160,21 +164,21 @@ export function PlaylistPage({ id }: { id: number }) {
           <div className="row wrap pl-actions">
             <button
               className="btn primary pl-primary"
-              disabled={playlist.tracks.length === 0}
-              onClick={() => void playPlaylist(playlist.id, {}).catch(() => {})}
+              disabled={playlist.trackCount === 0}
+              onClick={() => void playPlaylist(playlist.id).catch(() => {})}
             >
               <Play size={16} fill="currentColor" /> Lire
             </button>
             <button
               className="btn"
-              disabled={playlist.tracks.length === 0}
+              disabled={playlist.trackCount === 0}
               onClick={() => void playPlaylist(playlist.id, { shuffle: true }).catch(() => {})}
             >
               <Shuffle size={16} /> Aléatoire
             </button>
             <button
               className="btn"
-              disabled={playlist.tracks.length === 0}
+              disabled={playlist.trackCount === 0}
               onClick={() => void playPlaylist(playlist.id, { mode: 'queue' }).catch(() => {})}
             >
               <ListEnd size={16} /> Ajouter à la file
@@ -192,66 +196,10 @@ export function PlaylistPage({ id }: { id: number }) {
         </div>
       </section>
 
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Titres</h2>
-          <button className="btn" onClick={() => setShowAdd((s) => !s)} aria-expanded={showAdd}>
-            <Plus size={16} /> Ajouter des titres
-          </button>
-        </div>
-
-        {showAdd && (
-          <div className="pl-add">
-            <SearchBox onResult={setAdding} placeholder="Lien YouTube (vidéo ou playlist) ou recherche…" autoFocus />
-            {adding && addedTracks.length > 0 && (
-              <>
-                {addedTracks.length > 1 && adding.type === 'link' && (
-                  <div className="row wrap">
-                    <button className="btn primary" disabled={newTracks.length === 0} onClick={() => void addTracks(newTracks)}>
-                      <Plus size={16} />
-                      {newTracks.length === 0 ? 'Tous déjà présents' : `Ajouter les ${newTracks.length} titres`}
-                    </button>
-                    {newTracks.length < addedTracks.length && newTracks.length > 0 && (
-                      <span className="muted small">
-                        {plural(addedTracks.length - newTracks.length, 'titre déjà présent ignoré', 'titres déjà présents ignorés')}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <div className="track-list compact">
-                  {addedTracks.map((t, i) => {
-                    const present = presentKeys.has(trackKey(t.url));
-                    return (
-                      <div className={`track-row ${present ? 'is-present' : ''}`} key={`${t.url}-${i}`}>
-                        <span className="track-thumb static">
-                          {t.thumbnail ? <img src={t.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
-                        </span>
-                        <div className="track-main">
-                          <div className="track-title">{t.title}</div>
-                          <div className="track-sub">{present ? 'Déjà dans la playlist' : t.author}</div>
-                        </div>
-                        <span className="track-duration">{t.duration ? formatTime(t.duration) : 'Live'}</span>
-                        <div className="track-actions">
-                          {present ? (
-                            <span className="icon-btn present-check" title="Déjà dans la playlist">
-                              <Check size={18} />
-                            </span>
-                          ) : (
-                            <button className="icon-btn" aria-label={`Ajouter ${t.title}`} title="Ajouter à la playlist" onClick={() => void addTracks([t])}>
-                              <Plus size={18} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {playlist.tracks.length === 0 ? (
+      <TracksPanel present={presentKeys} onAdd={(tracks) => void addTracks(tracks)}>
+        {playlist.tracks.length < playlist.trackCount ? (
+          <SkeletonRows count={Math.min(playlist.trackCount, 8)} />
+        ) : playlist.tracks.length === 0 ? (
           <EmptyState icon={<ListPlus size={28} />} title="Playlist vide">
             Clique sur « Ajouter des titres » pour la remplir.
           </EmptyState>
@@ -267,19 +215,21 @@ export function PlaylistPage({ id }: { id: number }) {
             />
           </div>
         )}
-      </section>
+      </TracksPanel>
 
-      {editing && (
-        <EditModal
-          playlist={playlist}
-          onClose={() => setEditing(false)}
-          onSave={async (fields) => {
-            await mutate('', { method: 'PATCH', body: fields });
-            setEditing(false);
-          }}
-        />
-      )}
-      {merging && <MergeModal playlist={playlist} onClose={() => setMerging(false)} />}
+      <AnimatePresence>
+        {editing && (
+          <EditModal
+            playlist={playlist}
+            onClose={() => setEditing(false)}
+            onSave={async (fields) => {
+              await mutate('', { method: 'PATCH', body: fields });
+              setEditing(false);
+            }}
+          />
+        )}
+        {merging && <MergeModal playlist={playlist} onClose={() => setMerging(false)} />}
+      </AnimatePresence>
     </div>
   );
 }
@@ -299,34 +249,25 @@ function PlaylistTrackRow({
   const menu = useTrackMenu();
   const play = () => void addTracks([track], 'now').catch(() => {});
   return (
-    <div className="track-row playable" onClick={rowClick(play)} {...prepareOnHover(track)}>
-      {handle}
-      <span className="track-index">{index + 1}</span>
-      <button className="track-thumb" onClick={play} aria-label={`Lire ${track.title}`}>
-        {track.thumbnail ? <img src={track.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
-        <span className="track-thumb-play">
-          <Play size={16} fill="currentColor" />
-        </span>
-      </button>
-      <div className="track-main">
-        <div className="track-title" title={track.title}>
-          {track.title}
-        </div>
-        <div className="track-sub">{track.author}</div>
-      </div>
-      <span className="track-by" title={`Ajouté par ${track.addedBy.name}, ${formatRelative(track.addedAt)}`}>
-        <Avatar user={track.addedBy} size={22} />
-      </span>
-      <span className="track-duration">{track.duration ? formatTime(track.duration) : 'Live'}</span>
-      <div className="track-actions">
-        <Menu
-          items={[
-            ...menu(track).filter((m) => m.label !== 'Ajouter à une playlist'),
-            { icon: <Trash2 size={16} />, label: 'Retirer de la playlist', onClick: onRemove, danger: true },
-          ]}
-        />
-      </div>
-    </div>
+    <TrackRow
+      track={track}
+      before={
+        <>
+          {handle}
+          <span className="track-index">{index + 1}</span>
+        </>
+      }
+      addedBy={{ user: track.addedBy, title: `Ajouté par ${track.addedBy.name}, ${formatRelative(track.addedAt)}` }}
+      onPlay={play}
+    >
+      <FavoriteButton track={track} />
+      <Menu
+        items={[
+          ...menu(track).filter((m) => m.label !== 'Ajouter à une playlist'),
+          { icon: <Trash2 size={16} />, label: 'Retirer de la playlist', onClick: onRemove, danger: true },
+        ]}
+      />
+    </TrackRow>
   );
 }
 

@@ -383,11 +383,16 @@ export function listFavorites(userId: string): Favorite[] {
     });
 }
 
-export function addFavorite(userId: string, t: TrackInfo): void {
-  db.prepare(
+export function addFavorites(userId: string, tracks: TrackInfo[]): void {
+  const now = Date.now();
+  const insert = db.prepare(
     `INSERT OR IGNORE INTO favorites (user_id, track_key, url, title, author, duration, thumbnail, added_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(userId, trackKey(t.url), t.url, t.title, t.author, t.duration, t.thumbnail, Date.now());
+  );
+  transaction(() => {
+    // « now - i » : ajoutés d'un coup, les titres gardent leur ordre.
+    tracks.forEach((t, i) => insert.run(userId, trackKey(t.url), t.url, t.title, t.author, t.duration, t.thumbnail, now - i));
+  });
 }
 
 export function removeFavorite(userId: string, key: string): void {

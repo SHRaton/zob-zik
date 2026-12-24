@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSoundMotion } from '../lib/frame';
+import { sound } from '../lib/sound';
 
 interface Layer {
   id: number;
@@ -46,7 +48,11 @@ export function Backdrop({ src }: { src: string | null }) {
  * serait recalculé à chaque image tant que les ondes bougent devant, et ferait ramer les petits PC.
  */
 function BlurredImage({ image }: { image: HTMLImageElement }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  // Elle dérive lentement pendant la lecture : un aller toutes les 24 secondes.
+  const ref = useSoundMotion<HTMLCanvasElement>((el) => {
+    const drift = 0.5 - 0.5 * Math.cos((sound.time / 24) * Math.PI);
+    el.style.transform = `scale(${1.12 + 0.1 * drift}) translate(${-2.5 + 5.5 * drift}%, ${-2 + 4.5 * drift}%)`;
+  });
   useEffect(() => {
     const canvas = ref.current!;
     const ctx = canvas.getContext('2d')!;
@@ -66,6 +72,6 @@ function BlurredImage({ image }: { image: HTMLImageElement }) {
       const h = (w * 9) / 16;
       ctx.drawImage(canvas, 0, 0, w, h, 0, 0, w * 2, h * 2);
     }
-  }, [image]);
+  }, [image, ref]);
   return <canvas ref={ref} width={256} height={144} />;
 }

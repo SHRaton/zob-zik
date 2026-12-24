@@ -7,12 +7,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { config } from '../config.js';
 import type { TrackInfo } from '../types.js';
 import { AUDIO_FORMAT, baseArgs, directPath, getSource, isDirect, type AudioSource } from '../youtube.js';
+import { SoundMeter } from './SoundMeter.js';
 
 type Track = Pick<TrackInfo, 'url' | 'duration'>;
 type Log = (message: string) => void;
 
 export interface AudioProcess {
   stream: Readable;
+  /** Appelle `listener` avec les niveaux de chaque seconde de son, un peu avant qu'elle soit jouée. */
+  onLevels: (listener: (second: number, levels: Buffer) => void) => void;
   kill: () => void;
   /** Derniers messages d'erreur (diagnostic). */
   errors: () => string;
@@ -69,6 +72,7 @@ export function createAudioProcess(track: Track, seek = 0): AudioProcess {
   ffmpeg.on('error', (err) => log(`ffmpeg: ${err.message}`));
   // ffmpeg s'arrête (fin du titre, changement de titre) : inutile de continuer à télécharger.
   pipeline(reserve, ffmpeg.stdin, () => stop.abort());
+  const meter = pipeline(ffmpeg.stdout, new SoundMeter(), () => {}); // coupé en plein titre : rien à signaler
 
   fill(track, reserve, stop.signal, log)
     .catch((err: Error) => {
@@ -77,7 +81,8 @@ export function createAudioProcess(track: Track, seek = 0): AudioProcess {
     .finally(() => reserve.end());
 
   return {
-    stream: ffmpeg.stdout,
+    stream: meter,
+    onLevels: (listener) => meter.listen(listener),
     kill: () => {
       stop.abort();
       ffmpeg.kill('SIGKILL');

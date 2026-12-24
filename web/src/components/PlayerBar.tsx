@@ -10,12 +10,14 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useEffect, useRef, useState } from 'react';
-import { formatTime } from '../lib/format';
 import { href } from '../lib/router';
-import { usePlaybackPosition, useStore } from '../lib/store';
+import { useStore } from '../lib/store';
 import type { LoopMode } from '../lib/types';
-import { Spinner } from './ui';
+import { FavoriteButton } from './FavoriteButton';
+import { Progress } from './Progress';
 
 const nextLoop: Record<LoopMode, LoopMode> = { off: 'queue', queue: 'track', track: 'off' };
 const loopLabel: Record<LoopMode, string> = {
@@ -24,18 +26,21 @@ const loopLabel: Record<LoopMode, string> = {
   track: 'Boucle sur le titre',
 };
 
+/** Changement de titre : le nouveau monte, l'ancien s'en va par le haut. */
+const slide = {
+  initial: { y: '60%', opacity: 0 },
+  animate: { y: 0, opacity: 1 },
+  exit: { y: '-60%', opacity: 0 },
+  transition: { type: 'spring', stiffness: 320, damping: 30 },
+} as const;
+
 export function PlayerBar() {
   const { player, action } = useStore();
-  const position = usePlaybackPosition(player);
   const current = player?.current ?? null;
-  const duration = current?.track.duration ?? 0;
+  const thumbnail = current?.track.thumbnail;
   const status = player?.status ?? 'idle';
   const isPlaying = status === 'playing' || status === 'loading';
   const hasQueue = (player?.queue.length ?? 0) > 0;
-
-  // Barre de progression : valeur locale pendant le glisser.
-  const [dragValue, setDragValue] = useState<number | null>(null);
-  const shown = dragValue ?? position;
 
   // Volume : valeur locale + envoi différé.
   const [volume, setVolume] = useState(player?.volume ?? 0.5);
@@ -60,23 +65,30 @@ export function PlayerBar() {
 
   return (
     <footer className="player-bar">
-      <a className="pb-track" href={href({ name: 'now' })}>
-        {current?.track.thumbnail ? (
-          <img className="pb-thumb" src={current.track.thumbnail} alt="" referrerPolicy="no-referrer" />
-        ) : (
-          <div className="pb-thumb pb-thumb-empty" />
-        )}
-        <div className="pb-meta">
-          <div className="pb-title">{current?.track.title ?? 'Rien en lecture'}</div>
-          <div className="pb-sub">
-            {current
-              ? current.track.author
-              : player?.connected
-                ? `Connecté à ${player.voiceChannel?.name ?? 'un salon'}`
-                : 'Le bot rejoindra ton salon vocal'}
+      <div className="pb-track">
+        <a className="pb-track-link" href={href({ name: 'now' })}>
+          <span className="pb-thumb">
+            <AnimatePresence initial={false}>
+              {thumbnail && <m.img key={current?.uid} src={thumbnail} alt="" referrerPolicy="no-referrer" {...slide} />}
+            </AnimatePresence>
+          </span>
+          <div className="pb-meta">
+            <AnimatePresence initial={false}>
+              <m.div key={current?.uid ?? 'vide'} {...slide}>
+                <div className="pb-title">{current?.track.title ?? 'Rien en lecture'}</div>
+                <div className="pb-sub">
+                  {current
+                    ? current.track.author
+                    : player?.connected
+                      ? `Connecté à ${player.voiceChannel?.name ?? 'un salon'}`
+                      : 'Le bot rejoindra ton salon vocal'}
+                </div>
+              </m.div>
+            </AnimatePresence>
           </div>
-        </div>
-      </a>
+        </a>
+        {current && <FavoriteButton key={current.uid} track={current.track} />}
+      </div>
 
       <div className="pb-center">
         <div className="pb-controls">
@@ -88,24 +100,20 @@ export function PlayerBar() {
           >
             <Shuffle size={18} />
           </button>
-          <button className="icon-btn" title="Précédent" aria-label="Précédent" disabled={!hasQueue} onClick={() => run('previous')}>
+          <button className="icon-btn go-back" title="Précédent" aria-label="Précédent" disabled={!hasQueue} onClick={() => run('previous')}>
             <SkipBack size={20} fill="currentColor" />
           </button>
           <button
-            className="play-btn"
+            className={`play-btn ${isPlaying ? 'playing' : ''} ${status === 'loading' ? 'loading' : ''}`}
+            title={`${isPlaying ? 'Pause' : 'Lecture'} (Espace)`}
             aria-label={isPlaying ? 'Pause' : 'Lecture'}
             disabled={!hasQueue}
             onClick={() => run(isPlaying ? 'pause' : 'resume')}
           >
-            {status === 'loading' ? (
-              <Spinner size={20} />
-            ) : isPlaying ? (
-              <Pause size={22} fill="currentColor" />
-            ) : (
-              <Play size={22} fill="currentColor" />
-            )}
+            <Play size={22} fill="currentColor" />
+            <Pause size={22} fill="currentColor" />
           </button>
-          <button className="icon-btn" title="Suivant" aria-label="Suivant" disabled={!hasQueue} onClick={() => run('next')}>
+          <button className="icon-btn go-forward" title="Suivant" aria-label="Suivant" disabled={!hasQueue} onClick={() => run('next')}>
             <SkipForward size={20} fill="currentColor" />
           </button>
           <button
@@ -117,30 +125,7 @@ export function PlayerBar() {
             {loop === 'track' ? <Repeat1 size={18} /> : <Repeat size={18} />}
           </button>
         </div>
-        <div className="pb-progress">
-          <span className="time">{formatTime(shown)}</span>
-          <input
-            type="range"
-            className="slider"
-            min={0}
-            max={Math.max(duration, 1)}
-            step={1}
-            value={Math.min(shown, Math.max(duration, 1))}
-            disabled={!current || duration === 0}
-            style={{ '--fill': `${duration ? (shown / duration) * 100 : 0}%` } as React.CSSProperties}
-            onChange={(e) => setDragValue(Number(e.target.value))}
-            onPointerUp={() => {
-              if (dragValue !== null) run('seek', { position: dragValue });
-              setDragValue(null);
-            }}
-            onKeyUp={() => {
-              if (dragValue !== null) run('seek', { position: dragValue });
-              setDragValue(null);
-            }}
-            aria-label="Position de lecture"
-          />
-          <span className="time">{duration ? formatTime(duration) : '--:--'}</span>
-        </div>
+        <Progress />
       </div>
 
       <div className="pb-right">

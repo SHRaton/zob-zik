@@ -1,20 +1,35 @@
-import { ChevronsUpDown, Disc3, ListMusic, LogOut } from 'lucide-react';
+import NumberFlow from '@number-flow/react';
+import { Check, ChevronsUpDown, Disc3, ListMusic, LogOut, Sparkles } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import { useAuth } from '../lib/auth';
+import { effects, useEffects, type EffectsMode } from '../lib/effects';
+import { useSoundMotion } from '../lib/frame';
 import { href, type Route } from '../lib/router';
+import { sound } from '../lib/sound';
 import { useStore } from '../lib/store';
 import { AvatarStack } from './Presence';
+import { Menu } from './TrackActions';
 import { Avatar } from './ui';
 
 const nav: { route: Route; label: string; icon: typeof Disc3; match: Route['name'][] }[] = [
   { route: { name: 'now' }, label: 'En cours', icon: Disc3, match: ['now'] },
-  { route: { name: 'playlists' }, label: 'Playlists', icon: ListMusic, match: ['playlists', 'playlist'] },
+  { route: { name: 'playlists' }, label: 'Playlists', icon: ListMusic, match: ['playlists', 'playlist', 'favorites'] },
+];
+
+const effectModes: { mode: EffectsMode; label: string; hint: string }[] = [
+  { mode: 'auto', label: 'Automatiques', hint: 'En pause dès que tu passes sur un jeu ou une autre fenêtre' },
+  { mode: 'always', label: 'Toujours actifs', hint: 'Même quand tu regardes ailleurs' },
+  { mode: 'light', label: 'Légers', hint: 'Presque rien ne bouge, pour les petits PC' },
 ];
 
 export function Logo() {
+  const eye = useSoundMotion<HTMLSpanElement>((el) => {
+    el.style.transform = `scale(${1 + 0.7 * sound.bass})`;
+  });
   return (
     <div className="logo">
       <span className="logo-mark" aria-hidden>
-        <span />
+        <span ref={eye} />
       </span>
       <span className="logo-text">ZOBZIK</span>
     </div>
@@ -24,6 +39,8 @@ export function Logo() {
 export function Sidebar({ route }: { route: Route }) {
   const { user, logout } = useAuth();
   const { guilds, guild, selectGuild, player, socketConnected, presence } = useStore();
+  const { mode } = useEffects();
+  const activeIndex = nav.findIndex((item) => item.match.includes(route.name));
 
   return (
     <aside className="sidebar">
@@ -45,10 +62,10 @@ export function Sidebar({ route }: { route: Route }) {
         <ChevronsUpDown size={16} className="muted" />
       </div>
 
-      <nav className="nav">
-        {nav.map((item) => {
+      <nav className="nav" style={{ '--active': activeIndex } as CSSProperties}>
+        {nav.map((item, i) => {
           const Icon = item.icon;
-          const active = item.match.includes(route.name);
+          const active = i === activeIndex;
           return (
             <a key={item.label} href={href(item.route)} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
               <Icon size={18} />
@@ -61,7 +78,7 @@ export function Sidebar({ route }: { route: Route }) {
       {presence.viewers.length > 0 && (
         <div className="sidebar-presence" title={presence.viewers.map((u) => u.name).join(', ')}>
           <AvatarStack users={presence.viewers} max={5} size={24} />
-          <span className="muted small">{presence.viewers.length} sur le site</span>
+          <NumberFlow className="muted small" value={presence.viewers.length} suffix=" sur le site" />
         </div>
       )}
 
@@ -80,6 +97,16 @@ export function Sidebar({ route }: { route: Route }) {
         <div className="sidebar-user">
           <Avatar user={user} size={32} />
           <span className="sidebar-user-name">{user.name}</span>
+          <Menu
+            label="Effets visuels"
+            icon={<Sparkles size={16} />}
+            items={effectModes.map((m) => ({
+              ...m,
+              checked: m.mode === mode,
+              icon: <Check size={16} className="menu-check" />,
+              onClick: () => effects.setMode(m.mode),
+            }))}
+          />
           <button className="icon-btn" onClick={logout} title="Se déconnecter" aria-label="Se déconnecter">
             <LogOut size={16} />
           </button>
