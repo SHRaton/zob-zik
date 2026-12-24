@@ -9,7 +9,7 @@ export function markMenuDismissed() {
 }
 
 /**
- * Rend toute la ligne d'un titre cliquable, sauf ses boutons (favori, menu, poignée…).
+ * Rend toute la ligne d'un titre cliquable, sauf ses boutons (menu, poignée…).
  * La pochette reste un vrai bouton, pour le clavier et les lecteurs d'écran.
  */
 export function rowClick(play: () => void) {

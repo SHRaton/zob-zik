@@ -80,14 +80,33 @@ export interface ResolveResult {
   tracks: TrackInfo[];
 }
 
-export interface Favorite extends TrackInfo {
-  key: string;
-  addedAt: number;
-}
-
 export interface Presence {
   listeners: UserRef[];
   viewers: UserRef[];
+}
+
+export type ActivityKind =
+  | 'add'
+  | 'add-playlist'
+  | 'play'
+  | 'play-playlist'
+  | 'skip'
+  | 'previous'
+  | 'pause'
+  | 'resume'
+  | 'remove'
+  | 'clear'
+  | 'stop';
+
+export interface Activity {
+  id: number;
+  user: UserRef;
+  kind: ActivityKind;
+  /** Titre ou playlist concerné. */
+  label: string | null;
+  /** Nombre de titres ajoutés d'un coup. */
+  count: number;
+  at: number;
 }
 
 export interface AddResult {

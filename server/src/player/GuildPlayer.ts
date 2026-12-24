@@ -15,7 +15,8 @@ import { randomUUID } from 'node:crypto';
 import type { Guild, VoiceBasedChannel } from 'discord.js';
 import { config } from '../config.js';
 import type { TrackInfo, UserRef } from '../types.js';
-import { createAudioProcess, type AudioProcess } from '../youtube.js';
+import { prepareAudio } from '../youtube.js';
+import { createAudioProcess, type AudioProcess } from './audio.js';
 
 export type LoopMode = 'off' | 'track' | 'queue';
 export type AddMode = 'now' | 'next' | 'queue';
@@ -81,8 +82,9 @@ export class GuildPlayer {
   /** Titre suivant déjà lancé en avance (yt-dlp + ffmpeg en attente) pour enchaîner sans blanc. */
   private preloaded: { uid: string; proc: AudioProcess } | null = null;
   private preloadTimer: NodeJS.Timeout | null = null;
+  /** Dernier titre suivant dont l'audio a été cherché à l'avance. */
+  private preparedUid: string | null = null;
   private seekOffset = 0;
-  private startedAt = 0;
   private seqCounter = 0;
   private failures = 0;
   private idleTimer: NodeJS.Timeout | null = null;
@@ -101,7 +103,7 @@ export class GuildPlayer {
         const ended = (oldState as { resource?: AudioResource }).resource;
         if (ended && ended === this.resource) {
           this.resource = null;
-          this.onTrackEnd();
+          this.onTrackEnd(ended.playbackDuration);
         }
       }
       this.emitUpdate();
@@ -212,15 +214,19 @@ export class GuildPlayer {
     this.preloaded = null;
   }
 
-  /** Lance le titre suivant ~25 s avant la fin du titre en cours. */
+  /** Cherche l'audio du titre suivant dès que possible, puis le lance ~25 s avant la fin du titre en cours. */
   private checkPreload(): void {
     const ni = this.nextIndex();
     const next = ni === null ? null : this.queue[ni];
     if (this.preloaded && this.preloaded.uid !== next?.uid) this.dropPreload();
     if (!next || this.preloaded || !this.isActive || !this.current) return;
+    if (this.preparedUid !== next.uid) {
+      this.preparedUid = next.uid;
+      prepareAudio([next.track]); // « Suivant » enchaînera sans attendre
+    }
     const duration = this.current.track.duration;
     if (duration <= 0 || duration - this.position > 25) return;
-    this.preloaded = { uid: next.uid, proc: createAudioProcess(next.track.url) };
+    this.preloaded = { uid: next.uid, proc: createAudioProcess(next.track) };
   }
 
   private startItem(i: number, seek = 0): void {
@@ -240,7 +246,7 @@ export class GuildPlayer {
       proc = this.preloaded.proc;
       this.preloaded = null;
     } else {
-      proc = createAudioProcess(item.track.url, seek);
+      proc = createAudioProcess(item.track, seek);
     }
     this.proc = proc;
     this.preloadTimer ??= setInterval(() => this.checkPreload(), 2000);
@@ -253,7 +259,6 @@ export class GuildPlayer {
 
     this.index = i;
     this.seekOffset = seek;
-    this.startedAt = Date.now();
     this.resource = resource;
     this.pausedBecauseAlone = false;
     this.audio.play(resource);
@@ -261,14 +266,14 @@ export class GuildPlayer {
     this.emitUpdate();
   }
 
-  private onTrackEnd(): void {
+  /** `heardMs` : durée de son réellement jouée. */
+  private onTrackEnd(heardMs: number): void {
     const item = this.current;
     const errors = this.proc?.errors() ?? '';
     this.proc?.kill();
     this.proc = null;
 
-    const playedMs = Date.now() - this.startedAt;
-    const failed = playedMs < 3000 && (item?.track.duration ?? 10) > 5;
+    const failed = heardMs < 1000 && (item?.track.duration ?? 10) > 5;
     if (failed) {
       this.failures++;
       console.warn(`[${this.guild.name}] Lecture impossible : ${item?.track.url}\n${errors}`);

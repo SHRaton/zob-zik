@@ -16,6 +16,42 @@ export interface PresenceState {
   viewers: UserRef[];
 }
 
+export type ActivityKind =
+  | 'add'
+  | 'add-playlist'
+  | 'play'
+  | 'play-playlist'
+  | 'skip'
+  | 'previous'
+  | 'pause'
+  | 'resume'
+  | 'remove'
+  | 'clear'
+  | 'stop';
+
+export interface Activity {
+  id: number;
+  user: UserRef;
+  kind: ActivityKind;
+  /** Titre ou playlist concerné. */
+  label: string | null;
+  /** Nombre de titres ajoutés d'un coup. */
+  count: number;
+  at: number;
+}
+
+const ACTIVITY_LENGTH = 20;
+/** « Sam a ajouté Nightcall » : dernières actions par serveur, la plus récente d'abord. */
+const activities = new Map<string, Activity[]>();
+let lastActivityId = 0;
+
+export function recordActivity(guildId: string, user: UserRef, kind: ActivityKind, label: string | null = null, count = 1): void {
+  const activity: Activity = { id: ++lastActivityId, user, kind, label, count, at: Date.now() };
+  const list = [activity, ...(activities.get(guildId) ?? [])].slice(0, ACTIVITY_LENGTH);
+  activities.set(guildId, list);
+  io?.to(room(guildId)).emit('activity', list);
+}
+
 /** Sockets abonnés par serveur → utilisateur. */
 const viewers = new Map<string, Map<string, UserRef>>();
 const lastPresence = new Map<string, string>();
@@ -75,6 +111,7 @@ export function attachRealtime(server: HttpServer): void {
       if (guild) socket.emit('player:state', players.get(guild).toJSON());
       broadcastPresence(guildId);
       socket.emit('presence', presenceOf(guildId));
+      socket.emit('activity', activities.get(guildId) ?? []);
       ack?.({ ok: true });
     });
 

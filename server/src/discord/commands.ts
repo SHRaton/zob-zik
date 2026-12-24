@@ -10,6 +10,7 @@ import { config } from '../config.js';
 import type { AddMode, GuildPlayer } from '../player/GuildPlayer.js';
 import { players } from '../player/manager.js';
 import { ensureVoice } from '../player/voice.js';
+import { recordActivity } from '../realtime.js';
 import { HttpError, type TrackInfo, type UserRef } from '../types.js';
 import { resolveUrl, search } from '../youtube.js';
 
@@ -104,6 +105,8 @@ const handlers: Record<string, (i: ChatInputCommandInteraction) => Promise<void>
     player.add(tracks, user, mode);
     const first = tracks[0]!;
     const playingNow = mode === 'now' || !wasActive;
+    if (playlistTitle) recordActivity(player.guild.id, user, playingNow ? 'play-playlist' : 'add-playlist', playlistTitle, tracks.length);
+    else recordActivity(player.guild.id, user, playingNow ? 'play' : 'add', first.title);
 
     const embed = new EmbedBuilder().setColor(SAND).setAuthor({ name: user.name, iconURL: user.avatarUrl });
     if (playlistTitle) {
@@ -125,6 +128,7 @@ const handlers: Record<string, (i: ChatInputCommandInteraction) => Promise<void>
     if (!player.isActive || !current) throw new HttpError(400, 'Rien ne joue en ce moment.');
     await ensureVoice(player, i.user.id, true);
     player.next();
+    recordActivity(player.guild.id, userOf(i), 'skip', current.track.title);
     await i.reply(`⏭ **${current.track.title}** passé par ${userOf(i).name}.`);
   },
 
@@ -133,11 +137,13 @@ const handlers: Record<string, (i: ChatInputCommandInteraction) => Promise<void>
     const status = player.toJSON().status;
     if (status === 'playing' || status === 'loading') {
       player.pause();
+      recordActivity(player.guild.id, userOf(i), 'pause');
       await i.reply('⏸ Lecture en pause.');
     } else {
       if (player.queue.length === 0) throw new HttpError(400, 'La file est vide. Utilise /play pour ajouter un titre.');
       await ensureVoice(player, i.user.id, true);
       player.resume();
+      recordActivity(player.guild.id, userOf(i), 'resume');
       await i.reply('▶ Lecture reprise.');
     }
   },

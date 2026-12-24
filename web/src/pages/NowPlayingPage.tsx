@@ -1,17 +1,19 @@
 import { Disc3, ListX, Play, Trash2, Unplug } from 'lucide-react';
+import { ActivityFeed } from '../components/ActivityFeed';
+import { AddMusic } from '../components/AddMusic';
+import { ListMotion } from '../components/ListMotion';
 import { Presence } from '../components/Presence';
 import { SortableList } from '../components/SortableList';
-import { FavoriteButton } from '../components/TrackActions';
 import { Avatar, EmptyState } from '../components/ui';
 import { formatLongDuration, formatTime, plural } from '../lib/format';
+import { prepareOnHover } from '../lib/prepare';
 import { href } from '../lib/router';
 import { rowClick } from '../lib/rowClick';
 import { usePlaybackPosition, useStore } from '../lib/store';
-import type { QueueItem } from '../lib/types';
+import type { PlayerState, QueueItem } from '../lib/types';
 
 export function NowPlayingPage() {
   const { player, action, patchPlayer } = useStore();
-  const position = usePlaybackPosition(player);
   const current = player?.current ?? null;
   const queue = player?.queue ?? [];
   const run = (name: string, body?: unknown) => void action(name, body).catch(() => {});
@@ -34,20 +36,20 @@ export function NowPlayingPage() {
 
   return (
     <div className="page now-page">
+      <AddMusic />
+
       <section className="now-hero">
-        <div className={`now-art ${player?.status === 'playing' ? 'spinning' : ''}`}>
+        <div className="now-art">
           {current?.track.thumbnail ? (
-            <img src={current.track.thumbnail} alt="" referrerPolicy="no-referrer" />
+            <img key={current.uid} src={current.track.thumbnail} alt="" referrerPolicy="no-referrer" />
           ) : (
             <div className="now-art-empty">
               <Disc3 size={72} strokeWidth={1} />
             </div>
           )}
         </div>
-        <div className="now-info">
-          <span className="eyebrow">
-            {current ? (player?.source ? `Playlist · ${player.source.name}` : 'En lecture') : 'Silence'}
-          </span>
+        <div className="now-info" key={current?.uid}>
+          <span className="eyebrow">{eyebrow(player)}</span>
           <h1 className="now-title">{current?.track.title ?? 'Rien ne joue pour le moment'}</h1>
           {current ? (
             <>
@@ -56,9 +58,7 @@ export function NowPlayingPage() {
                 <span className="user-chip">
                   <Avatar user={current.requestedBy} size={20} /> Ajouté par {current.requestedBy.name}
                 </span>
-                <span className="muted">
-                  {formatTime(position)} / {current.track.duration ? formatTime(current.track.duration) : 'Live'}
-                </span>
+                <Elapsed />
                 <a className="link" href={current.track.url} target="_blank" rel="noreferrer">
                   Ouvrir sur YouTube
                 </a>
@@ -66,43 +66,40 @@ export function NowPlayingPage() {
             </>
           ) : (
             <p className="muted">
-              Rejoins un salon vocal sur Discord, puis <a className="link" href={href({ name: 'search' })}>ajoute un titre</a> ou lance une{' '}
-              <a className="link" href={href({ name: 'playlists' })}>playlist</a>.
+              Rejoins un salon vocal sur Discord, puis cherche un titre ci-dessus ou lance une{' '}
+              <a className="link" href={href({ name: 'playlists' })}>
+                playlist
+              </a>
+              .
             </p>
           )}
         </div>
       </section>
 
-      <Presence />
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>File d’attente</h2>
-            <p className="muted">
-              {upcoming.length > 0
-                ? `${plural(upcoming.length, 'titre', 'titres')} à venir · ${formatLongDuration(remaining)}`
-                : 'Aucun titre à venir'}
-            </p>
-          </div>
-          <div className="row">
-            <button className="btn ghost" disabled={queue.length === 0} onClick={() => run('clear')}>
-              <ListX size={16} /> Vider
-            </button>
-            {player?.connected && (
-              <button className="btn ghost" onClick={() => run('stop')} title="Arrêter et déconnecter le bot">
-                <Unplug size={16} /> Déconnecter
+      <div className="now-columns">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>File d’attente</h2>
+              <p className="muted">
+                {upcoming.length > 0
+                  ? `${plural(upcoming.length, 'titre', 'titres')} à venir · ${formatLongDuration(remaining)}`
+                  : 'Aucun titre à venir'}
+              </p>
+            </div>
+            <div className="row">
+              <button className="btn ghost" disabled={queue.length === 0} onClick={() => run('clear')}>
+                <ListX size={16} /> Vider
               </button>
-            )}
+              {player?.connected && (
+                <button className="btn ghost" onClick={() => run('stop')} title="Arrêter et déconnecter le bot">
+                  <Unplug size={16} /> Déconnecter
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {queue.length === 0 ? (
-          <EmptyState icon={<Disc3 size={28} />} title="La file est vide">
-            Les titres ajoutés depuis la recherche ou une playlist apparaîtront ici.
-          </EmptyState>
-        ) : (
-          <div className="queue-list">
+          <ListMotion ids={queue.map((q) => q.uid)}>
             <SortableList
               items={queue}
               getId={(q) => q.uid}
@@ -124,10 +121,39 @@ export function NowPlayingPage() {
                 />
               )}
             />
-          </div>
-        )}
-      </section>
+          </ListMotion>
+          {queue.length === 0 && (
+            <EmptyState icon={<Disc3 size={28} />} title="La file est vide">
+              Les titres ajoutés depuis la recherche ou une playlist apparaîtront ici.
+            </EmptyState>
+          )}
+        </section>
+
+        <aside className="now-aside">
+          <Presence />
+          <ActivityFeed />
+        </aside>
+      </div>
     </div>
+  );
+}
+
+function eyebrow(player: PlayerState | null): string {
+  if (!player?.current) return 'Silence';
+  if (player.status === 'loading') return 'Chargement…';
+  if (player.status === 'paused') return 'En pause';
+  return player.source ? `Playlist · ${player.source.name}` : 'En lecture';
+}
+
+/** À part : elle se met à jour 4 fois par seconde, inutile de redessiner toute la file avec. */
+function Elapsed() {
+  const { player } = useStore();
+  const position = usePlaybackPosition(player);
+  const duration = player?.current?.track.duration;
+  return (
+    <span className="muted">
+      {formatTime(position)} / {duration ? formatTime(duration) : 'Live'}
+    </span>
   );
 }
 
@@ -151,7 +177,7 @@ function QueueRow({
   onRemove: () => void;
 }) {
   return (
-    <div className={`track-row queue-row playable ${state}`} onClick={rowClick(onRowPlay)}>
+    <div className={`track-row queue-row playable ${state}`} onClick={rowClick(onRowPlay)} {...prepareOnHover(item.track)}>
       {handle}
       <span className="track-index">
         {state === 'current' ? <span className={`eq ${playing ? 'on' : ''}`}><i /><i /><i /></span> : index + 1}
@@ -173,7 +199,6 @@ function QueueRow({
       </span>
       <span className="track-duration">{item.track.duration ? formatTime(item.track.duration) : 'Live'}</span>
       <div className="track-actions">
-        <FavoriteButton track={item.track} size={16} />
         <button className="icon-btn" onClick={onRemove} aria-label="Retirer de la file" title="Retirer de la file">
           <Trash2 size={16} />
         </button>

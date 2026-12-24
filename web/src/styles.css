@@ -463,10 +463,14 @@ textarea {
 /* ---------- Layout ---------- */
 
 .app {
+  isolation: isolate; /* le fond et les ondes (z-index négatif) restent devant cet arrière-plan */
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--player-h);
   height: 100dvh;
+  background:
+    radial-gradient(1200px 420px at 70% -10%, rgba(217, 191, 140, 0.07), transparent 70%),
+    var(--bg);
 }
 
 .sidebar {
@@ -475,7 +479,7 @@ textarea {
   flex-direction: column;
   gap: 22px;
   padding: 24px 16px 16px;
-  background: var(--bg-elev);
+  background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
@@ -487,9 +491,6 @@ textarea {
 .main {
   grid-row: 1;
   overflow-y: auto;
-  background:
-    radial-gradient(1200px 420px at 70% -10%, rgba(217, 191, 140, 0.07), transparent 70%),
-    var(--bg);
 }
 
 .page {
@@ -640,7 +641,7 @@ textarea {
   align-items: center;
   gap: 24px;
   padding: 0 24px;
-  background: var(--bg-elev);
+  background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
   border-top: 1px solid var(--border);
 }
 
@@ -795,12 +796,36 @@ textarea {
   gap: 12px;
   padding: 8px 10px;
   border-radius: 12px;
-  transition: background 0.12s;
+  transition: background 0.2s, box-shadow 0.2s, opacity 0.3s;
   min-height: 64px;
 }
 
 .track-row:hover {
   background: var(--surface);
+}
+
+.track-thumb,
+.track-main {
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (hover: hover) {
+  .track-row.playable:hover {
+    background: var(--surface-2);
+    box-shadow: inset 3px 0 0 var(--sand);
+  }
+
+  .track-row.playable:hover .track-thumb {
+    transform: scale(1.08);
+  }
+
+  .track-row.playable:hover .track-main {
+    transform: translateX(5px);
+  }
+
+  .track-row.playable:hover .track-title {
+    color: var(--sand-bright);
+  }
 }
 
 .track-row.playable {
@@ -848,6 +873,7 @@ textarea {
 }
 
 .track-row.playable:hover .track-thumb-play,
+.track-row.starting .track-thumb-play,
 .track-thumb:hover .track-thumb-play,
 .track-thumb:focus-visible .track-thumb-play {
   opacity: 1;
@@ -931,6 +957,10 @@ textarea {
   color: var(--sand);
 }
 
+.list-motion {
+  position: relative; /* repère des titres qui s'effacent */
+}
+
 /* Égaliseur animé */
 .eq {
   display: inline-flex;
@@ -941,9 +971,11 @@ textarea {
 
 .eq i {
   width: 3px;
-  height: 4px;
+  height: 14px;
   background: var(--sand);
   border-radius: 1px;
+  transform: scaleY(0.28);
+  transform-origin: bottom;
 }
 
 .eq.on i {
@@ -959,26 +991,19 @@ textarea {
 }
 
 @keyframes eq {
-  0%,
-  100% {
-    height: 4px;
-  }
   50% {
-    height: 14px;
+    transform: none;
   }
 }
 
 /* Menu contextuel */
 
-.menu-wrap {
-  position: relative;
-}
-
+/* Affiché en « popover » : par-dessus tout le reste. Sa place est calculée à l'ouverture. */
 .menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 30;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: inherit;
   min-width: 220px;
   padding: 6px;
   border-radius: 12px;
@@ -1010,7 +1035,7 @@ textarea {
 /* ---------- Panneaux ---------- */
 
 .panel {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 20px;
@@ -1057,6 +1082,7 @@ textarea {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  animation: fade-in 0.6s ease;
 }
 
 .now-art-empty {
@@ -1073,6 +1099,20 @@ textarea {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  animation: rise-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }
 
 .now-title {
@@ -1100,7 +1140,137 @@ textarea {
   margin-top: 6px;
 }
 
+.now-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.now-aside {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Écran large : file d'attente à gauche, qui est là et ce qui se passe à droite. */
+@media (min-width: 1200px) {
+  .now-columns {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+  .now-aside {
+    order: 0;
+    position: sticky;
+    top: 88px;
+  }
+}
+
+/* ---------- Activité en direct ---------- */
+
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border: 1px solid var(--border);
+}
+
+.activity-item {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.activity-text {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.activity-text p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.activity-subject {
+  color: var(--sand);
+}
+
+/* ---------- Ambiance : pochette floutée et ondes ---------- */
+
+.backdrop,
+.sound-waves {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.backdrop {
+  opacity: 0;
+  transition: opacity 1.2s;
+}
+
+.backdrop.on {
+  opacity: 1;
+}
+
+.backdrop canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: fade-in 1.4s;
+}
+
+.backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(20, 19, 18, 0.3), rgba(20, 19, 18, 0.75));
+}
+
 /* ---------- Recherche ---------- */
+
+/* Reste sous la main quand on fait défiler la file. */
+.add-music {
+  position: sticky;
+  top: 16px;
+  z-index: 20;
+}
+
+.add-music .search-field {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.add-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100dvh - var(--player-h) - 120px);
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  animation: rise-in 0.2s ease-out;
+}
 
 .search-field {
   display: flex;
@@ -1123,12 +1293,6 @@ textarea {
   background: transparent !important;
   border: none !important;
   padding: 8px 0 !important;
-}
-
-.results {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 
 .results-title {
@@ -1651,6 +1815,20 @@ textarea {
     padding: 0 12px;
   }
 
+  .add-music {
+    position: relative;
+    top: 0;
+  }
+
+  .add-panel {
+    max-height: calc(100dvh - var(--player-h) - 210px);
+    padding: 8px;
+  }
+
+  .activity-item:nth-child(n + 3) {
+    display: none;
+  }
+
   .toasts {
     right: 16px;
     left: 16px;
@@ -1663,32 +1841,9 @@ textarea {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-/* ---------- Favoris ---------- */
-
-.fav-btn.on {
-  color: var(--spice);
-}
-
-.fav-btn.on:hover:not(:disabled) {
-  color: var(--spice);
-}
-
-.pb-track {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.pb-track-link {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
 }
 
 /* ---------- Présence ---------- */
@@ -1732,7 +1887,7 @@ textarea {
   gap: 10px;
   padding: 14px 16px;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
   border: 1px solid var(--border);
   min-width: 0;
 }
@@ -1785,21 +1940,17 @@ textarea {
   inset: 0 0 auto 0;
   height: 380px;
   background: radial-gradient(80% 100% at 20% 0%, color-mix(in srgb, var(--pl-color) 22%, transparent), transparent 70%);
+  mask-image: linear-gradient(90deg, transparent, #000 160px); /* pas de bord net à gauche sur grand écran */
   pointer-events: none;
   z-index: 0;
 }
 
 /* Au-dessus du halo. Ne pas cibler ".pl-page > *" : cela casserait le halo (absolute) et les modales (fixed). */
 .pl-page > .back-link,
+.pl-page > .pl-hero,
 .pl-page > .panel {
   position: relative;
   z-index: 1;
-}
-
-/* Au-dessus de la liste des titres, pour que le menu d'options ne passe pas derrière. */
-.pl-page > .pl-hero {
-  position: relative;
-  z-index: 2;
 }
 
 .pl-eyebrow {
@@ -1972,5 +2123,110 @@ textarea {
   }
   .sidebar-presence {
     display: none;
+  }
+}
+
+/* ---------- Un peu plus grand sur ordinateur (~7 %) ---------- */
+
+@media (min-width: 961px) {
+  :root {
+    --sidebar-w: 264px;
+    --player-h: 98px;
+  }
+
+  body {
+    font-size: 16px;
+  }
+
+  .small,
+  .field,
+  .hint,
+  .small-btn,
+  .sidebar-status,
+  .panel-head p,
+  .pb-sub,
+  .track-sub,
+  .track-index,
+  .track-duration {
+    font-size: 14px;
+  }
+
+  .btn,
+  .menu button,
+  .user-chip,
+  .now-meta,
+  .pl-meta,
+  .pb-title,
+  .guild-select select,
+  .sidebar-user-name,
+  .back-link,
+  .picker-text,
+  .modal-sub,
+  .check-row,
+  .form-error,
+  .activity-text,
+  .toast {
+    font-size: 15px;
+  }
+
+  .playlist-card-name,
+  input:not([type='range']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  .panel-head h2,
+  .modal-head h2 {
+    font-size: 20px;
+  }
+
+  .page-head h1 {
+    font-size: 32px;
+  }
+
+  .page {
+    max-width: 1160px;
+  }
+
+  .btn:not(.small-btn, .discord) {
+    height: 43px;
+    padding: 0 18px;
+  }
+
+  .icon-btn:not(.small) {
+    width: 39px;
+    height: 39px;
+  }
+
+  .play-btn {
+    width: 48px;
+    height: 48px;
+  }
+
+  .pb-thumb {
+    width: 60px;
+    height: 60px;
+  }
+
+  .track-row {
+    min-height: 69px;
+  }
+
+  .track-thumb {
+    width: 52px;
+    height: 52px;
+  }
+
+  .now-art {
+    width: 256px;
+  }
+
+  .playlist-grid {
+    grid-template-columns: repeat(auto-fill, minmax(204px, 1fr));
+  }
+
+  .modal {
+    width: min(490px, 100%);
   }
 }

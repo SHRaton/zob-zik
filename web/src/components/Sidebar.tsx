@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Disc3, Heart, ListMusic, LogOut, Search } from 'lucide-react';
+import { ChevronsUpDown, Disc3, ListMusic, LogOut } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { href, type Route } from '../lib/router';
 import { useStore } from '../lib/store';
@@ -7,9 +7,7 @@ import { Avatar } from './ui';
 
 const nav: { route: Route; label: string; icon: typeof Disc3; match: Route['name'][] }[] = [
   { route: { name: 'now' }, label: 'En cours', icon: Disc3, match: ['now'] },
-  { route: { name: 'search' }, label: 'Ajouter', icon: Search, match: ['search'] },
   { route: { name: 'playlists' }, label: 'Playlists', icon: ListMusic, match: ['playlists', 'playlist'] },
-  { route: { name: 'favorites' }, label: 'Favoris', icon: Heart, match: ['favorites'] },
 ];
 
 export function Logo() {

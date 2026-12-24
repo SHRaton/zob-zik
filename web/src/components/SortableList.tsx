@@ -65,6 +65,7 @@ function SortableItem({ id, children }: { id: string; children: (handle: ReactNo
   return (
     <div
       ref={setNodeRef}
+      data-key={id}
       className={isDragging ? 'dragging' : undefined}
       style={{ transform: CSS.Translate.toString(transform), transition, position: 'relative', zIndex: isDragging ? 5 : undefined }}
     >

@@ -1,9 +1,18 @@
-import { execFile, spawn } from 'node:child_process';
-import type { Readable } from 'node:stream';
+import { execFile } from 'node:child_process';
 import { config } from './config.js';
-import { HttpError, type TrackInfo } from './types.js';
+import { HttpError, trackKey, type TrackInfo } from './types.js';
 
-const baseArgs = ['--ignore-config', '--no-warnings', ...(config.ytdlpCookies ? ['--cookies', config.ytdlpCookies] : [])];
+export const baseArgs = ['--ignore-config', '--no-warnings', ...(config.ytdlpCookies ? ['--cookies', config.ytdlpCookies] : [])];
+export const AUDIO_FORMAT = 'bestaudio[acodec=opus]/bestaudio/best';
+
+/**
+ * Extraction rapide : ce client YouTube donne l'audio sans calcul JavaScript ni attente de pub,
+ * en ~2 s au lieu de 4 à 9 s. Il ne gère pas les cookies. S'il échoue, on passe aux réglages par
+ * défaut de yt-dlp.
+ */
+const fastArgs = config.ytdlpCookies
+  ? []
+  : ['--extractor-args', 'youtube:player_client=visionos;skip=hls,dash,translated_subs'];
 
 function runYtDlp(args: string[], timeoutMs = 60_000): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -95,6 +104,12 @@ export function resolveUrl(raw: string): Promise<ResolveResult> {
   const singleVideo = url.searchParams.has('v') || url.hostname === 'youtu.be';
   const args = ['-J', '--flat-playlist', ...(singleVideo ? ['--no-playlist'] : []), '--', url.href];
   return cached(`resolve:${url.href}`, 60 * 60_000, async () => {
+    if (isYouTube(url.href)) {
+      const info = await videoInfo(url.href, fastArgs).catch(() => videoInfo(url.href));
+      // La réponse contient aussi l'adresse audio : on la garde, la lecture démarrera aussitôt.
+      void remember(url.href, Promise.resolve(toSource(info)));
+      return { kind: 'track', title: info.title ?? null, tracks: [toTrack(info)] } satisfies ResolveResult;
+    }
     const data = await runYtDlp(args, 120_000);
     if (data._type === 'playlist') {
       const tracks = (data.entries ?? []).filter(isUsableEntry).map(toTrack);
@@ -113,59 +128,107 @@ export function search(query: string, limit = 15): Promise<TrackInfo[]> {
   });
 }
 
-export interface AudioProcess {
-  stream: Readable;
-  kill: () => void;
-  /** Dernières lignes d'erreur de yt-dlp / ffmpeg (diagnostic). */
-  errors: () => string;
+// ---------- Adresse audio des titres YouTube ----------
+
+/** Adresse directe du fichier audio d'un titre. */
+export interface AudioSource {
+  url: string;
+  headers: Record<string, string>;
+  expiresAt: number;
+}
+
+type Track = Pick<TrackInfo, 'url' | 'duration'>;
+
+/**
+ * Téléchargement par le bot lui-même. Coupe-circuit : si YouTube le refuse 3 titres d'affilée,
+ * on laisse faire yt-dlp pendant une heure.
+ */
+export const directPath = {
+  failures: 0,
+  offUntil: 0,
+  succeeded(): void {
+    this.failures = 0;
+  },
+  failed(): void {
+    if (++this.failures < 3) return;
+    this.failures = 0;
+    this.offUntil = Date.now() + 3_600_000;
+  },
+};
+
+function isYouTube(url: string): boolean {
+  return trackKey(url).startsWith('yt:');
+}
+
+/** Vrai si le bot peut télécharger l'audio lui-même. Sinon (directs, autres sites), yt-dlp s'en charge. */
+export function isDirect(track: Track): boolean {
+  return track.duration > 0 && isYouTube(track.url) && Date.now() > directPath.offUntil;
+}
+
+/** Infos d'une vidéo YouTube, dont l'adresse de son audio. */
+function videoInfo(url: string, extraArgs: string[] = []): Promise<any> {
+  return runYtDlp(['-J', '-f', AUDIO_FORMAT, '--no-playlist', ...extraArgs, '--', url]);
+}
+
+function toSource(info: any): AudioSource | null {
+  if (info?.protocol !== 'https' || typeof info.url !== 'string') return null;
+  const url = new URL(info.url);
+  if (!url.hostname.endsWith('.googlevideo.com')) return null;
+  const expire = Number(url.searchParams.get('expire')) * 1000 || Date.now() + 2 * 3_600_000;
+  return { url: url.href, headers: info.http_headers ?? {}, expiresAt: expire - 30 * 60_000 };
+}
+
+const sources = new Map<string, { promise: Promise<AudioSource | null>; expiresAt: number }>();
+
+function remember(url: string, promise: Promise<AudioSource | null>): Promise<AudioSource | null> {
+  const key = trackKey(url);
+  const entry = { promise, expiresAt: Infinity };
+  sources.delete(key);
+  sources.set(key, entry);
+  if (sources.size > 300) sources.delete(sources.keys().next().value!);
+  void promise.then((source) => (entry.expiresAt = source?.expiresAt ?? Date.now() + 10 * 60_000));
+  return promise;
+}
+
+function isKnown(url: string): boolean {
+  return (sources.get(trackKey(url))?.expiresAt ?? 0) > Date.now();
 }
 
 /**
- * Lance yt-dlp (téléchargement audio) → ffmpeg (décodage PCM 48 kHz stéréo).
- * `seek` en secondes : ffmpeg saute le début du flux.
+ * Adresse audio d'un titre, gardée en mémoire quelques heures : le rejouer est immédiat.
+ * null si l'extraction rapide ne donne rien. `renew` : la précédente ne marche plus.
  */
-export function createAudioProcess(url: string, seek = 0): AudioProcess {
-  let stderr = '';
-  const keep = (chunk: Buffer) => {
-    stderr = (stderr + chunk.toString()).slice(-2000);
-  };
+export function getSource(url: string, renew = false): Promise<AudioSource | null> {
+  if (!renew && isKnown(url)) return sources.get(trackKey(url))!.promise;
+  return remember(url, videoInfo(url, fastArgs).then(toSource, () => null));
+}
 
-  const ytdlp = spawn(
-    config.ytdlpPath,
-    [...baseArgs, '-f', 'bestaudio[acodec=opus]/bestaudio/best', '--no-playlist', '-q', '-o', '-', '--', url],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  const ffmpeg = spawn(
-    config.ffmpegPath,
-    [
-      '-hide_banner',
-      '-loglevel', 'error',
-      ...(seek > 0 ? ['-ss', String(seek)] : []),
-      '-i', 'pipe:0',
-      '-vn',
-      '-f', 's16le',
-      '-ar', '48000',
-      '-ac', '2',
-      'pipe:1',
-    ],
-    { stdio: ['pipe', 'pipe', 'pipe'] },
-  );
+// ---------- Préparation à l'avance ----------
 
-  ytdlp.stderr.on('data', keep);
-  ffmpeg.stderr.on('data', keep);
-  ytdlp.on('error', (e) => keep(Buffer.from(`yt-dlp: ${e.message}\n`)));
-  ffmpeg.on('error', (e) => keep(Buffer.from(`ffmpeg: ${e.message}\n`)));
-  ytdlp.stdout.on('error', () => {});
-  ffmpeg.stdin.on('error', () => {}); // EPIPE quand on coupe la lecture
-  ytdlp.stdout.pipe(ffmpeg.stdin);
-  ffmpeg.on('close', () => ytdlp.kill('SIGKILL'));
+/** Garde-fou : à trop en demander, YouTube nous prendrait pour un robot. */
+const PREPARE_PER_HOUR = 120;
+const preparedAt: number[] = [];
+const waiting: string[] = [];
+let preparing = 0;
 
-  return {
-    stream: ffmpeg.stdout,
-    kill: () => {
-      ytdlp.kill('SIGKILL');
-      ffmpeg.kill('SIGKILL');
-    },
-    errors: () => stderr.trim(),
-  };
+/** Cherche dès maintenant l'audio de titres qui ont de bonnes chances d'être joués, pour qu'ils démarrent aussitôt. */
+export function prepareAudio(tracks: Track[]): void {
+  waiting.unshift(...tracks.filter(isDirect).map((t) => t.url)); // les plus récents d'abord
+  waiting.length = Math.min(waiting.length, 5);
+  prepareNext();
+}
+
+function prepareNext(): void {
+  while (preparing < 2 && waiting.length > 0) {
+    const url = waiting.shift()!;
+    if (isKnown(url)) continue;
+    while (preparedAt.length > 0 && preparedAt[0]! < Date.now() - 3_600_000) preparedAt.shift();
+    if (preparedAt.length >= PREPARE_PER_HOUR) return;
+    preparedAt.push(Date.now());
+    preparing++;
+    void getSource(url).then(() => {
+      preparing--;
+      prepareNext();
+    });
+  }
 }

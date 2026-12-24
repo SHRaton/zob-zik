@@ -2,10 +2,11 @@ import { ArrowLeft, Check, Copy, GitMerge, ImageUp, ListEnd, ListPlus, Pencil, P
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { SearchBox, type SearchOutcome } from '../components/SearchBox';
 import { SortableList } from '../components/SortableList';
-import { FavoriteButton, Menu, useTrackMenu } from '../components/TrackActions';
+import { Menu, useTrackMenu } from '../components/TrackActions';
 import { Avatar, Cover, EmptyState, Modal, Spinner, UserChip } from '../components/ui';
 import { api } from '../lib/api';
 import { addResultMessage, formatDate, formatLongDuration, formatRelative, formatTime, plural, trackKey } from '../lib/format';
+import { prepare, prepareOnHover } from '../lib/prepare';
 import { href, navigate } from '../lib/router';
 import { rowClick } from '../lib/rowClick';
 import { useStore } from '../lib/store';
@@ -40,6 +41,12 @@ export function PlaylistPage({ id }: { id: number }) {
   }, [base, toast]);
 
   useEffect(load, [load, playlistsVersion]);
+
+  // « Lire » démarrera aussitôt.
+  const first = playlist?.tracks[0];
+  useEffect(() => {
+    if (first) prepare(first);
+  }, [first]);
 
   const presentKeys = useMemo(() => new Set(playlist?.tracks.map((t) => trackKey(t.url))), [playlist]);
 
@@ -292,7 +299,7 @@ function PlaylistTrackRow({
   const menu = useTrackMenu();
   const play = () => void addTracks([track], 'now').catch(() => {});
   return (
-    <div className="track-row playable" onClick={rowClick(play)}>
+    <div className="track-row playable" onClick={rowClick(play)} {...prepareOnHover(track)}>
       {handle}
       <span className="track-index">{index + 1}</span>
       <button className="track-thumb" onClick={play} aria-label={`Lire ${track.title}`}>
@@ -312,7 +319,6 @@ function PlaylistTrackRow({
       </span>
       <span className="track-duration">{track.duration ? formatTime(track.duration) : 'Live'}</span>
       <div className="track-actions">
-        <FavoriteButton track={track} size={16} />
         <Menu
           items={[
             ...menu(track).filter((m) => m.label !== 'Ajouter à une playlist'),

@@ -1,16 +1,17 @@
 import { Server } from 'lucide-react';
+import { useEffect } from 'react';
+import { Backdrop } from './components/Backdrop';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistPickerProvider } from './components/PlaylistPicker';
 import { Logo, Sidebar } from './components/Sidebar';
+import { SoundWaves } from './components/SoundWaves';
 import { EmptyState, Spinner } from './components/ui';
 import { useAuth } from './lib/auth';
 import { useRoute } from './lib/router';
 import { StoreProvider, useStore } from './lib/store';
-import { FavoritesPage } from './pages/FavoritesPage';
 import { NowPlayingPage } from './pages/NowPlayingPage';
 import { PlaylistPage } from './pages/PlaylistPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
-import { SearchPage } from './pages/SearchPage';
 
 export function App() {
   const { user, loading } = useAuth();
@@ -33,7 +34,17 @@ export function App() {
 
 function Shell() {
   const route = useRoute();
-  const { guilds, guild } = useStore();
+  const { guilds, guild, player } = useStore();
+  const track = player?.current?.track;
+  const title = track?.title;
+  const paused = player?.status === 'paused';
+
+  useEffect(() => {
+    document.title = title ? `${paused ? '⏸' : '▶'} ${title}` : 'ZOBZIK';
+    return () => {
+      document.title = 'ZOBZIK';
+    };
+  }, [title, paused]);
 
   let content;
   if (!guilds) {
@@ -55,23 +66,19 @@ function Shell() {
       case 'now':
         content = <NowPlayingPage />;
         break;
-      case 'search':
-        content = <SearchPage />;
-        break;
       case 'playlists':
         content = <PlaylistsPage />;
         break;
       case 'playlist':
         content = <PlaylistPage key={route.id} id={route.id} />;
         break;
-      case 'favorites':
-        content = <FavoritesPage />;
-        break;
     }
   }
 
   return (
     <div className="app">
+      <Backdrop src={(route.name === 'now' && track?.thumbnail) || null} />
+      <SoundWaves playing={player?.status === 'playing'} />
       <Sidebar route={route} />
       <main className="main">{content}</main>
       <PlayerBar />

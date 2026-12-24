@@ -5,9 +5,9 @@ import { canManageGuild, client, isGuildMember, listUserGuilds } from '../discor
 import { ensureVoice } from '../player/voice.js';
 import type { GuildPlayer } from '../player/GuildPlayer.js';
 import { players } from '../player/manager.js';
-import { broadcastPlaylists } from '../realtime.js';
+import { broadcastPlaylists, recordActivity, type ActivityKind } from '../realtime.js';
 import { HttpError } from '../types.js';
-import { assertHttpUrl, resolveUrl, search } from '../youtube.js';
+import { assertHttpUrl, prepareAudio, resolveUrl, search } from '../youtube.js';
 import { currentUser, requireAuth } from './auth.js';
 
 const trackSchema = z.object({
@@ -32,7 +32,17 @@ apiRouter.get('/guilds', async (_req, res) => {
 
 apiRouter.get('/search', async (req, res) => {
   const q = z.string().min(1).max(200).parse(req.query.q);
-  res.json(await search(q));
+  const results = await search(q);
+  res.json(results);
+  prepareAudio(results.slice(0, 2)); // les plus susceptibles d'être choisis
+});
+
+/** Le site prévient qu'un titre va sans doute être lancé (souris dessus) : il démarrera plus vite. */
+apiRouter.post('/prepare', (req, res) => {
+  const track = trackSchema.pick({ url: true, duration: true }).parse(req.body);
+  assertHttpUrl(track.url);
+  prepareAudio([track]);
+  res.status(204).end();
 });
 
 apiRouter.post('/resolve', async (req, res) => {
@@ -93,8 +103,10 @@ guildRouter.post('/player/add', async (req, res) => {
   body.tracks.forEach((t) => assertHttpUrl(t.url));
   const player = playerFor(res);
   const user = currentUser(res);
+  if (!player.connected) prepareAudio(body.tracks.slice(0, 1)); // pendant que le bot rejoint le salon
   await ensureVoice(player, user.id, body.mode === 'now');
   player.add(body.tracks, user, body.mode);
+  recordActivity(guildId(res), user, body.mode === 'now' ? 'play' : 'add', body.tracks[0]!.title, body.tracks.length);
   res.json(player.toJSON());
 });
 
@@ -107,12 +119,14 @@ guildRouter.post('/player/playlist', async (req, res) => {
   if (playlist.tracks.length === 0) throw new HttpError(400, 'Cette playlist est vide.');
   const player = playerFor(res);
   const user = currentUser(res);
+  if (!player.connected && !body.shuffle) prepareAudio(playlist.tracks.slice(0, 1));
   await ensureVoice(player, user.id, body.mode === 'replace');
   if (body.mode === 'replace') {
     player.playList(playlist.tracks, user, { type: 'playlist', id: playlist.id, name: playlist.name }, { shuffle: body.shuffle });
   } else {
     player.add(playlist.tracks, user, 'queue');
   }
+  recordActivity(guildId(res), user, body.mode === 'replace' ? 'play-playlist' : 'add-playlist', playlist.name, playlist.tracks.length);
   res.json(player.toJSON());
 });
 
@@ -138,12 +152,38 @@ const simpleActions: Record<string, { needsVoice: boolean; run: (p: GuildPlayer,
   },
 };
 
+/** Ce que l'activité en direct dira d'une action. À calculer avant de l'exécuter : le titre peut quitter la file. */
+function describeAction(name: string, player: GuildPlayer, uid: unknown): [ActivityKind, string?] | null {
+  const titleOf = (id: unknown) => player.queue.find((q) => q.uid === id)?.track.title;
+  switch (name) {
+    case 'pause':
+    case 'resume':
+    case 'previous':
+    case 'clear':
+      return player.queue.length > 0 ? [name] : null;
+    case 'stop':
+      return player.connected ? [name] : null;
+    case 'next':
+      return player.current ? ['skip', player.current.track.title] : null;
+    case 'jump':
+      return titleOf(uid) ? ['play', titleOf(uid)] : null;
+    case 'remove':
+      return titleOf(uid) ? ['remove', titleOf(uid)] : null;
+    default:
+      return null;
+  }
+}
+
 guildRouter.post('/player/:action', async (req, res) => {
-  const action = simpleActions[String(req.params.action)];
+  const name = String(req.params.action);
+  const action = simpleActions[name];
   if (!action) throw new HttpError(404, 'Action inconnue.');
   const player = playerFor(res);
-  if (action.needsVoice) await ensureVoice(player, currentUser(res).id, true);
+  const user = currentUser(res);
+  if (action.needsVoice) await ensureVoice(player, user.id, true);
+  const activity = describeAction(name, player, req.body?.uid);
   action.run(player, req.body ?? {});
+  if (activity) recordActivity(guildId(res), user, ...activity);
   res.json(player.toJSON());
 });
 

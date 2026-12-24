@@ -15,7 +15,6 @@ import { formatTime } from '../lib/format';
 import { href } from '../lib/router';
 import { usePlaybackPosition, useStore } from '../lib/store';
 import type { LoopMode } from '../lib/types';
-import { FavoriteButton } from './TrackActions';
 import { Spinner } from './ui';
 
 const nextLoop: Record<LoopMode, LoopMode> = { off: 'queue', queue: 'track', track: 'off' };
@@ -61,8 +60,7 @@ export function PlayerBar() {
 
   return (
     <footer className="player-bar">
-      <div className="pb-track">
-      <a className="pb-track-link" href={href({ name: 'now' })}>
+      <a className="pb-track" href={href({ name: 'now' })}>
         {current?.track.thumbnail ? (
           <img className="pb-thumb" src={current.track.thumbnail} alt="" referrerPolicy="no-referrer" />
         ) : (
@@ -79,8 +77,6 @@ export function PlayerBar() {
           </div>
         </div>
       </a>
-      {current && <FavoriteButton track={current.track} />}
-      </div>
 
       <div className="pb-center">
         <div className="pb-controls">

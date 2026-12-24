@@ -39,7 +39,7 @@ export function PlaylistsPage() {
         </div>
       ) : playlists.length === 0 ? (
         <EmptyState icon={<ListMusic size={28} />} title="Aucune playlist pour l’instant">
-          Crée la première, ou importe une playlist YouTube depuis l’onglet « Ajouter ».
+          Crée la première, ou colle le lien d’une playlist YouTube dans la recherche de la page « En cours ».
         </EmptyState>
       ) : (
         <div className="playlist-grid">
