@@ -23,11 +23,14 @@ export function SortableList<T>({
   getId,
   onMove,
   render,
+  firstFixed = false,
 }: {
   items: T[];
   getId: (item: T) => string;
   onMove: (from: number, to: number) => void;
   render: (item: T, index: number, handle: ReactNode) => ReactNode;
+  /** Le premier reste en tête : il ne se déplace pas, et rien ne passe devant lui. */
+  firstFixed?: boolean;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -39,14 +42,15 @@ export function SortableList<T>({
     if (!e.over || e.active.id === e.over.id) return;
     const from = ids.indexOf(String(e.active.id));
     const to = ids.indexOf(String(e.over.id));
-    if (from >= 0 && to >= 0) onMove(from, to);
+    const top = firstFixed ? 1 : 0;
+    if (from >= top && to >= top) onMove(from, to);
   }
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVerticalAxis]}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         {items.map((item, i) => (
-          <SortableItem key={ids[i]} id={ids[i]!}>
+          <SortableItem key={ids[i]} id={ids[i]!} fixed={firstFixed && i === 0}>
             {(handle) => render(item, i, handle)}
           </SortableItem>
         ))}
@@ -55,9 +59,11 @@ export function SortableList<T>({
   );
 }
 
-function SortableItem({ id, children }: { id: string; children: (handle: ReactNode) => ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
-  const handle = (
+function SortableItem({ id, fixed, children }: { id: string; fixed: boolean; children: (handle: ReactNode) => ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: fixed });
+  const handle = fixed ? (
+    <span className="drag-handle fixed" />
+  ) : (
     <button className="drag-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label="Déplacer">
       <GripVertical size={16} />
     </button>

@@ -1,5 +1,5 @@
 import { Disc3, ListX, Trash2, Unplug } from 'lucide-react';
-import { Fragment, type CSSProperties } from 'react';
+import { Fragment, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActivityFeed } from '../components/ActivityFeed';
 import { AddMusic } from '../components/AddMusic';
 import { CoverArt } from '../components/CoverArt';
@@ -19,23 +19,45 @@ export function NowPlayingPage() {
   const { player, action, patchPlayer } = useStore();
   const current = player?.current ?? null;
   const queue = player?.queue ?? [];
+  const { past, ahead } = splitQueue(player);
+  const [showPast, setShowPast] = useState(false);
+  const shownPast = showPast ? past : [];
   const run = (name: string, body?: unknown) => void action(name, body).catch(() => {});
 
-  const upcoming = queue.filter((_, i) => i > (player?.index ?? -1));
+  const upcoming = current ? ahead.slice(1) : ahead;
   const remaining = upcoming.reduce((s, q) => s + q.track.duration, 0);
 
   function move(from: number, to: number) {
-    const item = queue[from];
+    const item = ahead[from];
     if (!item) return;
+    // Le bot compte aussi les titres passés : la place se repère par rapport au titre juste au-dessus.
+    const others = ahead.filter((q) => q !== item);
+    const toIndex = queue.filter((q) => q !== item).findIndex((q) => q === others[to - 1]) + 1;
     patchPlayer((p) => {
       const q = [...p.queue];
-      const [moved] = q.splice(from, 1);
-      q.splice(to, 0, moved!);
+      const [moved] = q.splice(q.findIndex((x) => x.uid === item.uid), 1);
+      q.splice(toIndex, 0, moved!);
       const curUid = p.queue[p.index]?.uid;
       return { ...p, queue: q, index: curUid ? q.findIndex((x) => x.uid === curUid) : p.index };
     });
-    run('move', { uid: item.uid, toIndex: to });
+    run('move', { uid: item.uid, toIndex });
   }
+
+  const row = (item: QueueItem, state: RowState, index: ReactNode, handle: ReactNode) => (
+    <QueueRow
+      item={item}
+      index={index}
+      state={state}
+      handle={handle}
+      onPlay={() => run('jump', { uid: item.uid })}
+      onRowPlay={() => {
+        // Titre en cours : on reprend s'il est en pause, sans le relancer du début.
+        if (state !== 'current') run('jump', { uid: item.uid });
+        else if (player?.status === 'paused') run('resume');
+      }}
+      onRemove={() => run('remove', { uid: item.uid })}
+    />
+  );
 
   return (
     <div className="page now-page">
@@ -82,6 +104,11 @@ export function NowPlayingPage() {
                 ) : (
                   'Aucun titre à venir'
                 )}
+                {past.length > 0 && (
+                  <button className="link past-toggle" onClick={() => setShowPast(!showPast)} aria-expanded={showPast}>
+                    {showPast ? 'Masquer les titres passés' : past.length > 1 ? `Voir les ${past.length} titres passés` : 'Voir le titre passé'}
+                  </button>
+                )}
               </p>
             </div>
             <div className="row">
@@ -96,29 +123,23 @@ export function NowPlayingPage() {
             </div>
           </div>
 
-          <ListMotion ids={queue.map((q) => q.uid)}>
+          <ListMotion keepPlace ids={[...shownPast, ...ahead].map((q) => q.uid)}>
+            {shownPast.map((item) => (
+              <div key={item.uid} data-key={item.uid}>
+                {row(item, 'past', null, <span className="drag-handle fixed" />)}
+              </div>
+            ))}
             <SortableList
-              items={queue}
+              items={ahead}
               getId={(q) => q.uid}
               onMove={move}
-              render={(item, i, handle) => (
-                <QueueRow
-                  item={item}
-                  index={i}
-                  state={i < (player?.index ?? 0) ? 'past' : i === player?.index && current ? 'current' : 'upcoming'}
-                  handle={handle}
-                  onPlay={() => run('jump', { uid: item.uid })}
-                  onRowPlay={() => {
-                    // Titre en cours : on reprend s'il est en pause, sans le relancer du début.
-                    if (i !== player?.index || !current) run('jump', { uid: item.uid });
-                    else if (player.status === 'paused') run('resume');
-                  }}
-                  onRemove={() => run('remove', { uid: item.uid })}
-                />
-              )}
+              firstFixed={ahead[0] !== undefined && ahead[0] === queue[player?.index ?? -1]}
+              render={(item, i, handle) =>
+                current && i === 0 ? row(item, 'current', <Equalizer />, handle) : row(item, 'upcoming', current ? i : i + 1, handle)
+              }
             />
           </ListMotion>
-          {queue.length === 0 && (
+          {ahead.length === 0 && (
             <EmptyState icon={<Disc3 size={28} />} title="La file est vide">
               Les titres ajoutés depuis la recherche ou une playlist apparaîtront ici.
             </EmptyState>
@@ -132,6 +153,18 @@ export function NowPlayingPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * Un titre terminé quitte la liste : elle commence au titre en cours. Le bot, lui, garde les titres passés, pour
+ * « Précédent » et pour la boucle. Quand la file tourne en boucle, ils vont rejouer : ils repartent donc à la fin.
+ */
+function splitQueue(player: PlayerState | null): { past: QueueItem[]; ahead: QueueItem[] } {
+  if (!player) return { past: [], ahead: [] };
+  const start = Math.max(0, player.index);
+  const past = player.queue.slice(0, start);
+  const ahead = player.queue.slice(start);
+  return player.loop === 'queue' ? { past: [], ahead: [...ahead, ...past] } : { past, ahead };
 }
 
 /** Le titre arrive mot après mot. */
@@ -169,6 +202,8 @@ function Elapsed() {
   );
 }
 
+type RowState = 'past' | 'current' | 'upcoming';
+
 function QueueRow({
   item,
   index,
@@ -179,9 +214,9 @@ function QueueRow({
   onRemove,
 }: {
   item: QueueItem;
-  index: number;
-  state: 'past' | 'current' | 'upcoming';
-  handle: React.ReactNode;
+  index: ReactNode;
+  state: RowState;
+  handle: ReactNode;
   onPlay: () => void;
   onRowPlay: () => void;
   onRemove: () => void;
@@ -193,9 +228,7 @@ function QueueRow({
       before={
         <>
           {handle}
-          <span className="track-index">
-            {state === 'current' ? <Equalizer /> : index + 1}
-          </span>
+          <span className="track-index">{index}</span>
         </>
       }
       addedBy={{ user: item.requestedBy, title: `Ajouté par ${item.requestedBy.name}` }}

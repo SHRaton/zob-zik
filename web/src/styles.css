@@ -1176,8 +1176,17 @@ textarea {
   cursor: grabbing;
 }
 
+.drag-handle.fixed {
+  visibility: hidden;
+}
+
 .queue-row.past {
   opacity: 0.45;
+}
+
+.past-toggle {
+  margin-left: 12px;
+  font-size: 13px;
 }
 
 .queue-row.current {
@@ -1191,6 +1200,10 @@ textarea {
 
 .list-motion {
   position: relative; /* repère des titres qui s'effacent */
+}
+
+.now-page .list-motion {
+  overflow-anchor: none; /* ListMotion s'en charge : à deux, la page sauterait */
 }
 
 /* Lignes grisées : les titres arrivent. */

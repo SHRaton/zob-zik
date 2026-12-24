@@ -5,6 +5,8 @@ interface Props {
   /** Identifiants des éléments, dans l'ordre. Chacun doit porter le sien dans l'attribut `data-key`. */
   ids: string[];
   className?: string;
+  /** Liste qu'on fait défiler : ce qui change au-dessus de l'écran ne bouge pas ce qu'on est en train de lire. */
+  keepPlace?: boolean;
   children: ReactNode;
 }
 
@@ -18,6 +20,8 @@ interface Row {
 interface Snapshot {
   rows: Map<string, Row>;
   height: number;
+  /** Faux : la liste change sans animation. */
+  animated: boolean;
 }
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
@@ -41,12 +45,25 @@ export class ListMotion extends Component<Props, object, Snapshot | null> {
     return rows;
   }
 
+  /** Le haut de la liste est hors de l'écran, et tout ce qu'on voit s'est décalé d'un bloc : on défile d'autant. */
+  private keepPlace(before: Map<string, Row>, after: Map<string, Row>): void {
+    const visible = [...before].filter(([, row]) => row.onScreen);
+    const [first] = before.values();
+    if (!first || first.onScreen || visible.length === 0) return;
+    const shiftOf = ([key, { top }]: [string, Row]) => top - (after.get(key)?.top ?? NaN);
+    const shift = shiftOf(visible[0]!);
+    if (!shift || Math.abs(shift - shiftOf(visible.at(-1)!)) > 1) return;
+    this.box.current!.closest('.main')!.scrollTop -= shift;
+    for (const row of before.values()) row.top -= shift;
+  }
+
   override getSnapshotBeforeUpdate(prev: Props): Snapshot | null {
     if (prev.ids.join() === this.props.ids.join()) return null;
-    if (document.hidden || effects.calm) return null;
+    const animated = !document.hidden && !effects.calm;
+    if (!animated && !this.props.keepPlace) return null;
     // Titre déplacé à la main : la liste suit déjà la souris.
     if (this.box.current!.querySelector('.dragging')) return null;
-    return { rows: this.measure(), height: this.box.current!.offsetHeight };
+    return { rows: this.measure(), height: this.box.current!.offsetHeight, animated };
   }
 
   override componentDidUpdate(_props: Props, _state: object, before: Snapshot | null): void {
@@ -54,6 +71,8 @@ export class ListMotion extends Component<Props, object, Snapshot | null> {
     const box = this.box.current!;
     for (const el of [box, ...[...before.rows.values()].map((row) => row.el)]) el.getAnimations().forEach((a) => a.cancel());
     const after = this.measure();
+    if (this.props.keepPlace) this.keepPlace(before.rows, after);
+    if (!before.animated) return;
     const leaving = [...before.rows].filter(([key, row]) => row.onScreen && !after.has(key));
     // Ce qui part s'efface d'abord, puis le reste prend la place : les textes ne se chevauchent pas.
     const wait = leaving.length > 0 ? 100 : 0;
