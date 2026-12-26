@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifySession } from './api/auth.js';
+import { listenPass } from './api/listen.js';
 import { config } from './config.js';
 import { client, isGuildMember, voiceListeners } from './discord/bot.js';
 import { players } from './player/manager.js';
@@ -114,6 +115,7 @@ export function attachRealtime(server: HttpServer): void {
       broadcastPresence(guildId);
       socket.emit('presence', presenceOf(guildId));
       socket.emit('activity', activities.get(guildId) ?? []);
+      socket.emit('listen:pass', listenPass(user.id));
       ack?.({ ok: true });
     });
 

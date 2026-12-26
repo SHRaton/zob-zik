@@ -107,7 +107,7 @@ export function resolveUrl(raw: string): Promise<ResolveResult> {
     if (isYouTube(url.href)) {
       const info = await videoInfo(url.href, fastArgs).catch(() => videoInfo(url.href));
       // La réponse contient aussi l'adresse audio : on la garde, la lecture démarrera aussitôt.
-      void remember(url.href, Promise.resolve(toSource(info)));
+      void remember(url.href, Promise.resolve(toFiles(info)));
       return { kind: 'track', title: info.title ?? null, tracks: [toTrack(info)] } satisfies ResolveResult;
     }
     const data = await runYtDlp(args, 120_000);
@@ -130,11 +130,19 @@ export function search(query: string, limit = 15): Promise<TrackInfo[]> {
 
 // ---------- Adresse audio des titres YouTube ----------
 
-/** Adresse directe du fichier audio d'un titre. */
+/** Adresse directe d'un fichier audio. */
 export interface AudioSource {
   url: string;
   headers: Record<string, string>;
   expiresAt: number;
+}
+
+/** Les fichiers d'un titre qui nous servent. */
+interface AudioFiles {
+  /** Pour Discord : le meilleur, en Opus si possible. */
+  best: AudioSource;
+  /** Pour les navigateurs : en AAC, que tous savent lire, iPhone compris. */
+  aac: AudioSource | null;
 }
 
 type Track = Pick<TrackInfo, 'url' | 'duration'>;
@@ -156,7 +164,7 @@ export const directPath = {
   },
 };
 
-function isYouTube(url: string): boolean {
+export function isYouTube(url: string): boolean {
   return trackKey(url).startsWith('yt:');
 }
 
@@ -170,23 +178,31 @@ function videoInfo(url: string, extraArgs: string[] = []): Promise<any> {
   return runYtDlp(['-J', '-f', AUDIO_FORMAT, '--no-playlist', ...extraArgs, '--', url]);
 }
 
-function toSource(info: any): AudioSource | null {
-  if (info?.protocol !== 'https' || typeof info.url !== 'string') return null;
-  const url = new URL(info.url);
+function toSource(format: any): AudioSource | null {
+  if (format?.protocol !== 'https' || typeof format.url !== 'string') return null;
+  const url = new URL(format.url);
   if (!url.hostname.endsWith('.googlevideo.com')) return null;
   const expire = Number(url.searchParams.get('expire')) * 1000 || Date.now() + 2 * 3_600_000;
-  return { url: url.href, headers: info.http_headers ?? {}, expiresAt: expire - 30 * 60_000 };
+  return { url: url.href, headers: format.http_headers ?? {}, expiresAt: expire - 30 * 60_000 };
 }
 
-const sources = new Map<string, { promise: Promise<AudioSource | null>; expiresAt: number }>();
+function toFiles(info: any): AudioFiles | null {
+  const best = toSource(info);
+  if (!best) return null;
+  // yt-dlp range les formats du moins bon au meilleur.
+  const aac = (info.formats as any[] | undefined)?.filter((f) => f.ext === 'm4a' && f.vcodec === 'none').at(-1);
+  return { best, aac: toSource(aac) };
+}
 
-function remember(url: string, promise: Promise<AudioSource | null>): Promise<AudioSource | null> {
+const sources = new Map<string, { promise: Promise<AudioFiles | null>; expiresAt: number }>();
+
+function remember(url: string, promise: Promise<AudioFiles | null>): Promise<AudioFiles | null> {
   const key = trackKey(url);
   const entry = { promise, expiresAt: Infinity };
   sources.delete(key);
   sources.set(key, entry);
   if (sources.size > 300) sources.delete(sources.keys().next().value!);
-  void promise.then((source) => (entry.expiresAt = source?.expiresAt ?? Date.now() + 10 * 60_000));
+  void promise.then((files) => (entry.expiresAt = files?.best.expiresAt ?? Date.now() + 10 * 60_000));
   return promise;
 }
 
@@ -198,9 +214,10 @@ function isKnown(url: string): boolean {
  * Adresse audio d'un titre, gardée en mémoire quelques heures : le rejouer est immédiat.
  * null si l'extraction rapide ne donne rien. `renew` : la précédente ne marche plus.
  */
-export function getSource(url: string, renew = false): Promise<AudioSource | null> {
-  if (!renew && isKnown(url)) return sources.get(trackKey(url))!.promise;
-  return remember(url, videoInfo(url, fastArgs).then(toSource, () => null));
+export async function getSource(url: string, renew = false, file: keyof AudioFiles = 'best'): Promise<AudioSource | null> {
+  const known = !renew && isKnown(url) ? sources.get(trackKey(url)) : undefined;
+  const files = await (known?.promise ?? remember(url, videoInfo(url, fastArgs).then(toFiles, () => null)));
+  return files?.[file] ?? null;
 }
 
 // ---------- Préparation à l'avance ----------

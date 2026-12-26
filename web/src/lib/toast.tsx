@@ -3,9 +3,9 @@ import { Toaster as Sonner, toast } from 'sonner';
 
 type ToastKind = 'info' | 'error' | 'success';
 
-function notify(message: string, kind: ToastKind = 'info', image?: string | null): void {
+export function notify(message: string, kind: ToastKind = 'info', image?: string | null): void {
   const icon = image ? <img className="toast-cover" src={image} alt="" referrerPolicy="no-referrer" /> : undefined;
-  toast[kind](message, { icon, duration: kind === 'error' ? 6000 : 3500 });
+  toast[kind](message, { icon, duration: kind === 'error' ? 6000 : Math.max(3500, message.length * 60) }); // le temps de le lire
 }
 
 /** `toast(message, 'success', pochette)` : affiche un message quelques secondes. */

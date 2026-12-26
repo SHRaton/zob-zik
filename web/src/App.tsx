@@ -1,6 +1,7 @@
 import { Server } from 'lucide-react';
 import { ViewTransition, useEffect } from 'react';
 import { Backdrop } from './components/Backdrop';
+import { ListenBar } from './components/ListenBar';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistPickerProvider } from './components/PlaylistPicker';
 import { Logo, Sidebar } from './components/Sidebar';
@@ -9,6 +10,7 @@ import { EmptyState, Spinner } from './components/ui';
 import { followCover } from './lib/accent';
 import { useAuth } from './lib/auth';
 import { wake } from './lib/frame';
+import { listening } from './lib/listen';
 import { href, useLocation } from './lib/router';
 import { useShortcuts } from './lib/shortcuts';
 import { followPlayer, playDemo } from './lib/sound';
@@ -58,7 +60,10 @@ function Shell() {
     };
   }, [title, paused]);
 
+  useEffect(() => () => listening.stop(), []); // à la déconnexion
+
   useShortcuts(() => {
+    if (listening.track) return listening.toggle(listening.track);
     if (!player?.queue.length) return;
     const playing = player.status === 'playing' || player.status === 'loading';
     void action(playing ? 'pause' : 'resume').catch(() => {});
@@ -106,6 +111,7 @@ function Shell() {
       <ViewTransition key={href(route)} default="none">
         <main className={`main ${move}`}>{content}</main>
       </ViewTransition>
+      <ListenBar />
       <PlayerBar />
     </div>
   );

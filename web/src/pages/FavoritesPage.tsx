@@ -1,5 +1,5 @@
 import { ArrowLeft, Heart, ListEnd, ListPlus, Play, Shuffle } from 'lucide-react';
-import { ViewTransition, useEffect, useMemo } from 'react';
+import { ViewTransition, useEffect } from 'react';
 import { ListMotion } from '../components/ListMotion';
 import { usePlaylistPicker } from '../components/PlaylistPicker';
 import { Menu, TrackResult } from '../components/TrackActions';
@@ -15,7 +15,6 @@ export function FavoritesPage() {
   const { user } = useAuth();
   const { favorites, addFavorites, playFavorites, player } = useStore();
   const pick = usePlaylistPicker();
-  const present = useMemo(() => new Set(favorites?.map((f) => f.key)), [favorites]);
 
   // « Lire » démarrera aussitôt.
   const first = favorites?.[0];
@@ -75,19 +74,23 @@ export function FavoritesPage() {
         </div>
       </section>
 
-      <TracksPanel present={present} onAdd={(tracks) => void addFavorites(tracks).catch(() => {})}>
-        {!favorites && <SkeletonRows count={5} />}
-        <ListMotion ids={tracks.map((f) => f.key)}>
-          {tracks.map((f, i) => (
-            <div key={f.key} data-key={f.key}>
-              <TrackResult track={f} index={i} />
-            </div>
-          ))}
-        </ListMotion>
-        {favorites && empty && (
-          <EmptyState icon={<Heart size={28} />} title="Aucun favori pour l’instant">
-            Clique sur le cœur à côté d’un titre pour le retrouver ici.
-          </EmptyState>
+      <TracksPanel tracks={tracks} empty={favorites?.length === 0} onAdd={(added) => void addFavorites(added).catch(() => {})}>
+        {(shown) => (
+          <>
+            {!favorites && <SkeletonRows count={5} />}
+            <ListMotion ids={shown.map((f) => f.key)}>
+              {shown.map((f) => (
+                <div key={f.key} data-key={f.key}>
+                  <TrackResult track={f} index={tracks.indexOf(f)} />
+                </div>
+              ))}
+            </ListMotion>
+            {favorites && empty && (
+              <EmptyState icon={<Heart size={28} />} title="Aucun favori pour l’instant">
+                Clique sur le cœur à côté d’un titre pour le retrouver ici.
+              </EmptyState>
+            )}
+          </>
         )}
       </TracksPanel>
     </div>

@@ -1,21 +1,10 @@
-import {
-  Pause,
-  Play,
-  Repeat,
-  Repeat1,
-  Shuffle,
-  SkipBack,
-  SkipForward,
-  Volume1,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
-import { useEffect, useRef, useState } from 'react';
 import { href } from '../lib/router';
 import { useStore } from '../lib/store';
 import type { LoopMode } from '../lib/types';
+import { BotVolume } from './BotVolume';
 import { FavoriteButton } from './FavoriteButton';
 import { Progress } from './Progress';
 
@@ -42,25 +31,7 @@ export function PlayerBar() {
   const isPlaying = status === 'playing' || status === 'loading';
   const hasQueue = (player?.queue.length ?? 0) > 0;
 
-  // Volume : valeur locale + envoi différé.
-  const [volume, setVolume] = useState(player?.volume ?? 0.5);
-  const volumeTimer = useRef<number | undefined>(undefined);
-  const lastVolume = useRef(0.5);
-  useEffect(() => {
-    if (player && volumeTimer.current === undefined) setVolume(player.volume);
-  }, [player?.volume]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function changeVolume(v: number) {
-    setVolume(v);
-    window.clearTimeout(volumeTimer.current);
-    volumeTimer.current = window.setTimeout(() => {
-      volumeTimer.current = undefined;
-      void action('volume', { volume: v }).catch(() => {});
-    }, 150);
-  }
-
   const run = (name: string, body?: unknown) => void action(name, body).catch(() => {});
-  const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const loop = player?.loop ?? 'off';
 
   return (
@@ -129,29 +100,7 @@ export function PlayerBar() {
       </div>
 
       <div className="pb-right">
-        <button
-          className="icon-btn"
-          aria-label={volume === 0 ? 'Rétablir le son' : 'Couper le son'}
-          onClick={() => {
-            if (volume > 0) {
-              lastVolume.current = volume;
-              changeVolume(0);
-            } else changeVolume(lastVolume.current || 0.5);
-          }}
-        >
-          <VolumeIcon size={18} />
-        </button>
-        <input
-          type="range"
-          className="slider volume"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          style={{ '--fill': `${volume * 100}%` } as React.CSSProperties}
-          onChange={(e) => changeVolume(Number(e.target.value))}
-          aria-label="Volume"
-        />
+        <BotVolume />
       </div>
     </footer>
   );

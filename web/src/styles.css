@@ -50,7 +50,13 @@
   --font-display: 'Syncopate', 'Manrope', sans-serif;
 
   --sidebar-w: 248px;
-  --player-h: 92px;
+  /* Place que prend la barre d'écoute, dans celle du lecteur. */
+  --listen-h: 0px;
+  --player-h: calc(92px + var(--listen-h));
+}
+
+:root.listening {
+  --listen-h: 62px;
 }
 
 *,
@@ -452,6 +458,10 @@ textarea {
   font-size: 17px;
 }
 
+.empty .btn {
+  margin-top: 8px;
+}
+
 .splash {
   height: 100%;
   display: grid;
@@ -531,6 +541,8 @@ textarea {
 .main {
   grid-row: 1;
   overflow: hidden auto;
+  /* La page ne se décale pas quand la barre de défilement apparaît. */
+  scrollbar-gutter: stable;
 }
 
 .page {
@@ -712,7 +724,7 @@ textarea {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
   align-items: center;
   gap: 24px;
-  padding: 0 24px;
+  padding: var(--listen-h) 24px 0;
   background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
   border-top: 1px solid var(--border);
 }
@@ -942,6 +954,94 @@ textarea {
   pointer-events: none;
 }
 
+/* Rien que pour soi : tout y prend la couleur du perso, au lieu de l'accent. */
+.listen-bar,
+.track-row.preview {
+  --sand: var(--spice);
+  --sand-bright: #e2996a;
+  --sand-ink: #21130a;
+}
+
+/* Posée en haut de la barre du lecteur, sur les mêmes colonnes. */
+.listen-bar {
+  position: relative;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  align-self: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  height: var(--listen-h);
+  padding: 0 24px;
+  background: color-mix(in oklab, var(--spice) 15%, var(--bg-elev));
+  border-top: 1px solid color-mix(in oklab, var(--spice) 40%, transparent);
+  animation: listen-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes listen-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+.listen-track {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.listen-track img {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.listen-meta {
+  min-width: 0;
+}
+
+.listen-mine {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sand-bright);
+}
+
+.listen-center {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  justify-self: center;
+}
+
+.listen-bar .play-btn {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.listen-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.slider.listen-volume {
+  flex: 0 1 96px;
+  min-width: 0;
+}
+
+.listen-on {
+  color: var(--spice);
+}
+
 /* Sliders */
 
 .slider {
@@ -952,10 +1052,6 @@ textarea {
   border-radius: 999px;
   background: linear-gradient(to right, var(--sand) var(--fill), var(--surface-3) var(--fill));
   cursor: pointer;
-}
-
-.slider.volume {
-  flex: 0 0 120px;
 }
 
 .slider:disabled {
@@ -969,8 +1065,6 @@ textarea {
   height: 12px;
   border-radius: 50%;
   background: var(--sand-bright);
-  opacity: 0;
-  transition: opacity 0.15s;
 }
 
 .slider::-moz-range-thumb {
@@ -979,17 +1073,6 @@ textarea {
   border: none;
   border-radius: 50%;
   background: var(--sand-bright);
-  opacity: 0;
-}
-
-.slider:hover::-webkit-slider-thumb,
-.slider:focus-visible::-webkit-slider-thumb {
-  opacity: 1;
-}
-
-.slider:hover::-moz-range-thumb,
-.slider:focus-visible::-moz-range-thumb {
-  opacity: 1;
 }
 
 /* ---------- Listes de titres ---------- */
@@ -1060,6 +1143,21 @@ textarea {
 
 .track-row.playable .track-actions {
   cursor: default;
+}
+
+/* Le titre qu'on écoute rien que pour soi. */
+.track-row.listening,
+.track-row.listening:hover {
+  background: color-mix(in oklab, var(--sand) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--sand);
+}
+
+.track-row.listening .track-thumb-play {
+  opacity: 1;
+}
+
+.same-name {
+  color: var(--sand);
 }
 
 .track-index {
@@ -1309,16 +1407,12 @@ textarea {
   }
 }
 
-/* Menu contextuel */
-
-/* Affiché en « popover » : par-dessus tout le reste. Sa place est calculée à l'ouverture. */
-.menu {
+/* Cadre ouvert par un bouton, par-dessus tout le reste. Sa place est calculée à l'ouverture. */
+.popover {
   position: fixed;
   inset: auto;
   margin: 0;
   color: inherit;
-  min-width: 220px;
-  padding: 6px;
   border-radius: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
@@ -1331,6 +1425,12 @@ textarea {
     opacity: 0;
     scale: 0.92;
   }
+}
+
+/* Menu contextuel */
+.menu {
+  min-width: 220px;
+  padding: 6px;
 }
 
 .menu button {
@@ -1368,6 +1468,40 @@ textarea {
 
 [aria-checked='false'] > .menu-check {
   visibility: hidden;
+}
+
+/* Volume du bot */
+.bot-volume {
+  width: min(330px, calc(100vw - 12px));
+  padding: 18px;
+}
+
+.bot-volume section + section {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.bot-volume h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.bot-volume p {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.bot-volume section:first-child svg {
+  color: var(--spice);
+}
+
+.bot-volume .slider {
+  width: 100%;
+  margin: 10px 0 12px;
 }
 
 /* ---------- Panneaux ---------- */
@@ -1764,6 +1898,18 @@ kbd {
   padding: 8px 0 !important;
 }
 
+/* Peu de titres trouvés : sans cette place, la page remonterait d'un coup pendant qu'on écrit. */
+.tracks.searching {
+  min-height: calc(100dvh - var(--player-h));
+}
+
+/* Recherche dans une playlist, à côté de son bouton. */
+.find-field {
+  flex: 0 1 330px;
+  height: 40px;
+  margin-left: auto;
+}
+
 .results-title {
   font-size: 17px;
   padding: 0 10px;
@@ -2085,6 +2231,11 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
   color: var(--danger);
 }
 
+/* En partant, un message glisse par-dessus la barre du bas : il ne doit pas y prendre les clics. */
+body [data-sonner-toast][data-removed='true'] {
+  pointer-events: none;
+}
+
 .toast-cover {
   width: 38px;
   height: 38px;
@@ -2172,11 +2323,12 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
     --size: 180px;
   }
   .player-bar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 12px;
   }
-  .pb-right {
-    display: none;
+  .listen-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+    gap: 12px;
   }
   .pb-progress {
     max-width: none;
@@ -2185,7 +2337,11 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
 
 @media (max-width: 760px) {
   :root {
-    --player-h: 132px;
+    --player-h: calc(132px + var(--listen-h));
+  }
+
+  :root.listening {
+    --listen-h: 60px;
   }
 
   .app {
@@ -2269,9 +2425,54 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
 
   .player-bar {
     grid-row: 3;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    padding: 10px 16px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: calc(var(--listen-h) + 8px) 16px 0;
+  }
+
+  .pb-center {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  /* Une seule ligne : pause, titre, temps, fermer. La position suit le bord du haut. Le volume est celui du téléphone. */
+  .listen-bar {
+    grid-row: 3;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    padding: 0 8px 0 16px;
+  }
+
+  .listen-center {
+    display: contents;
+  }
+
+  .listen-center .play-btn {
+    order: -1;
+  }
+
+  .listen-center .time:last-child,
+  .listen-track img,
+  .listen-mute,
+  .slider.listen-volume {
+    display: none;
+  }
+
+  .listen-center .time {
+    order: 1;
+  }
+
+  .listen-right {
+    order: 2;
+  }
+
+  .listen-center .slider {
+    position: absolute;
+    inset: -11px 0 auto;
+    width: 100%;
+    height: 22px;
+    margin: 0;
+    padding: 9px 0;
+    border-radius: 0;
+    background-clip: content-box;
   }
 
   .pb-thumb {
@@ -2338,6 +2539,16 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
 
   .search-field .btn {
     padding: 0 12px;
+  }
+
+  .find-field {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  /* Un bouton de plus que dans les autres listes : le titre garde sa place. */
+  .add-panel .track-actions .icon-btn {
+    width: 32px;
   }
 
   .add-music {
@@ -2490,7 +2701,7 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
 /* Au-dessus du halo. Ne pas cibler ".pl-page > *" : cela casserait le halo (absolute) et les modales (fixed). */
 .pl-page > .back-link,
 .pl-page > .pl-hero,
-.pl-page > .panel {
+.pl-page > .tracks {
   position: relative;
   z-index: 1;
 }
@@ -2646,7 +2857,7 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
   height: 16px;
 }
 
-.track-row.is-present {
+.track-row.is-present:not(.listening) {
   opacity: 0.55;
 }
 
@@ -2673,7 +2884,7 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
 @media (min-width: 961px) {
   :root {
     --sidebar-w: 264px;
-    --player-h: 98px;
+    --player-h: calc(98px + var(--listen-h));
   }
 
   body {
@@ -2734,6 +2945,10 @@ body [data-sonner-toast][data-styled='true'][data-type='error'] [data-icon] {
   .btn:not(.small-btn, .discord) {
     height: 43px;
     padding: 0 18px;
+  }
+
+  .find-field {
+    height: 43px;
   }
 
   .icon-btn:not(.small) {

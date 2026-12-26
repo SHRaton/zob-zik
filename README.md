@@ -39,3 +39,5 @@ npm run dev      # lance le bot (port 3001) et le site (port 5173)
 - Tout membre d'un serveur où se trouve le bot peut contrôler la lecture et créer ou modifier les playlists de ce serveur.
 - Seul le créateur d'une playlist (ou un membre avec la permission *Gérer le serveur*) peut la supprimer.
 - Le bot rejoint le salon vocal de la personne qui lance la musique. Il se met en pause quand il se retrouve seul et part après quelques minutes d'inactivité.
+- Avant d'ajouter un titre à une playlist, on peut l'écouter dans son navigateur : clique dessus dans la recherche. Personne d'autre ne l'entend.
+- Le volume du bot vaut pour tout le salon, et ne descend pas sous 20 %. Pour régler ou couper son volume rien que pour soi : clic droit sur le bot dans le salon vocal de Discord, puis le curseur de volume (l'option « muet » du serveur, elle, le coupe pour tout le monde).

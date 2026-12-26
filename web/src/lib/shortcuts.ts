@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent } from 'react';
 import { navigate } from './router';
 
-/** Raccourcis clavier : Espace pour lire ou mettre en pause, « / » pour chercher un titre. */
+/** Raccourcis clavier : Espace pour lire ou mettre en pause, « / » pour chercher (dans la playlist ouverte, sinon sur YouTube). */
 export function useShortcuts(playOrPause: () => void): void {
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
     const target = e.target as Element;

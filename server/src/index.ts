@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createServer } from 'node:http';
 import { ZodError } from 'zod';
 import { authRouter } from './api/auth.js';
+import { listenRouter } from './api/listen.js';
 import { apiRouter } from './api/routes.js';
 import { config } from './config.js';
 import { client } from './discord/bot.js';
@@ -18,6 +19,7 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, bot: client.isReady() ? client.user.tag : null });
 });
 app.use('/api', authRouter);
+app.use('/api', listenRouter);
 app.use('/api', apiRouter);
 
 app.use((_req, res) => {

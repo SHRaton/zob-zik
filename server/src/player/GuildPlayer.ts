@@ -68,6 +68,9 @@ export interface PlayerHooks {
   onSound: (sound: SoundLevels) => void;
 }
 
+/** Ce volume vaut pour tout le salon : personne ne peut couper le son des autres. Chacun règle le sien dans Discord. */
+const MIN_VOLUME = 0.2;
+
 function shuffleInPlace<T>(arr: T[]): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -452,7 +455,7 @@ export class GuildPlayer {
   }
 
   setVolume(volume: number): void {
-    this.volume = Math.max(0, Math.min(1, volume));
+    this.volume = Math.max(MIN_VOLUME, Math.min(1, volume));
     this.resource?.volume?.setVolumeLogarithmic(this.volume);
     this.emitUpdate();
   }

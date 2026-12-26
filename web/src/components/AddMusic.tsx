@@ -33,7 +33,7 @@ export function AddMusic() {
     if (!showPanel) return;
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Element;
-      if (box.current?.contains(target) || target.closest('.modal-backdrop')) return;
+      if (box.current?.contains(target) || target.closest('.modal-backdrop, .listen-bar')) return;
       markMenuDismissed();
       setOpen(false);
     };
@@ -101,7 +101,7 @@ export function AddMusic() {
                 ) : (
                   <div className="track-list">
                     {tracks.map((t, i) => (
-                      <TrackResult key={`${t.url}-${i}`} track={t} index={playlist ? i : undefined} onPlayed={close} />
+                      <TrackResult key={`${t.url}-${i}`} track={t} index={playlist ? i : undefined} onPlayed={close} preview />
                     ))}
                   </div>
                 )}

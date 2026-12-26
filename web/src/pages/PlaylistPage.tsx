@@ -2,13 +2,14 @@ import { ArrowLeft, Copy, GitMerge, ImageUp, ListEnd, ListPlus, Pencil, Play, Sh
 import { AnimatePresence } from 'motion/react';
 import { ViewTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { ListMotion } from '../components/ListMotion';
 import { SortableList } from '../components/SortableList';
 import { Menu, useTrackMenu } from '../components/TrackActions';
 import { TrackRow } from '../components/TrackRow';
 import { TracksPanel } from '../components/TracksPanel';
 import { Cover, EmptyState, Modal, SkeletonRows, Spinner, Totals, UserChip } from '../components/ui';
 import { api } from '../lib/api';
-import { addResultMessage, formatDate, formatRelative, plural, trackKey } from '../lib/format';
+import { addResultMessage, formatDate, formatRelative, plural } from '../lib/format';
 import { prepare } from '../lib/prepare';
 import { href, navigate } from '../lib/router';
 import { seen } from '../lib/seen';
@@ -52,8 +53,6 @@ export function PlaylistPage({ id }: { id: number }) {
   useEffect(() => {
     if (first) prepare(first);
   }, [first]);
-
-  const presentKeys = useMemo(() => new Set(playlist?.tracks.map((t) => trackKey(t.url))), [playlist]);
 
   const mutate = async (path: string, options: { method?: string; body?: unknown }) => {
     if (!base) return;
@@ -196,25 +195,33 @@ export function PlaylistPage({ id }: { id: number }) {
         </div>
       </section>
 
-      <TracksPanel present={presentKeys} onAdd={(tracks) => void addTracks(tracks)}>
-        {playlist.tracks.length < playlist.trackCount ? (
-          <SkeletonRows count={Math.min(playlist.trackCount, 8)} />
-        ) : playlist.tracks.length === 0 ? (
-          <EmptyState icon={<ListPlus size={28} />} title="Playlist vide">
-            Clique sur « Ajouter des titres » pour la remplir.
-          </EmptyState>
-        ) : (
-          <div className="track-list">
-            <SortableList
-              items={playlist.tracks}
-              getId={(t) => String(t.id)}
-              onMove={move}
-              render={(t, i, handle) => (
-                <PlaylistTrackRow track={t} index={i} handle={handle} onRemove={() => void mutate(`/tracks/${t.id}`, { method: 'DELETE' })} />
-              )}
-            />
-          </div>
-        )}
+      <TracksPanel tracks={playlist.tracks} empty={playlist.trackCount === 0} onAdd={(tracks) => void addTracks(tracks)}>
+        {(shown, searching) =>
+          playlist.tracks.length < playlist.trackCount ? (
+            <SkeletonRows count={Math.min(playlist.trackCount, 8)} />
+          ) : playlist.tracks.length === 0 ? (
+            <EmptyState icon={<ListPlus size={28} />} title="Playlist vide">
+              Clique sur « Ajouter des titres » pour la remplir.
+            </EmptyState>
+          ) : (
+            <ListMotion className="track-list" ids={shown.map((t) => String(t.id))}>
+              <SortableList
+                items={shown}
+                getId={(t) => String(t.id)}
+                onMove={move}
+                locked={searching}
+                render={(t, _, handle) => (
+                  <PlaylistTrackRow
+                    track={t}
+                    index={playlist.tracks.indexOf(t)}
+                    handle={handle}
+                    onRemove={() => void mutate(`/tracks/${t.id}`, { method: 'DELETE' })}
+                  />
+                )}
+              />
+            </ListMotion>
+          )
+        }
       </TracksPanel>
 
       <AnimatePresence>

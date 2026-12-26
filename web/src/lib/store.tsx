@@ -4,6 +4,7 @@ import { API_URL, ApiError, api, getToken } from './api';
 import { useEffects } from './effects';
 import { flyToPlayer } from './fly';
 import { addResultMessage, shuffled, trackKey } from './format';
+import { listening } from './listen';
 import { receiveLevels, type SoundLevels } from './sound';
 import { errorMessage, useToast } from './toast';
 import type { Activity, AddMode, Favorite, Guild, PlayerState, Presence, TrackInfo } from './types';
@@ -100,6 +101,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     s.on('presence', (p: Presence) => setPresence(p));
     s.on('activity', (list: Activity[]) => setActivity(list));
     s.on('sound', (levels: SoundLevels) => receiveLevels(levels)); // hors de React : 25 mesures par seconde
+    s.on('listen:pass', (pass: string) => listening.allow(pass));
     setSocket(s);
     return () => {
       s.disconnect();
@@ -122,6 +124,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!guild) return;
       const state = await api<PlayerState>(`/guilds/${guild.id}/player/${name}`, { body });
       setPlayer({ ...state, receivedAt: Date.now() });
+      // On vient de lancer un titre pour tout le salon : sans ça, on entendrait les deux.
+      const { mode } = body as { mode?: string };
+      if (name === 'jump' || mode === 'now' || mode === 'replace') listening.stop();
     },
     [guild],
   );

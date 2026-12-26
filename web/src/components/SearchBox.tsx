@@ -1,5 +1,5 @@
 import { Link2, Search, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { api } from '../lib/api';
 import { looksLikeUrl } from '../lib/format';
 import { errorMessage } from '../lib/toast';
@@ -12,24 +12,26 @@ export type SearchOutcome =
 
 /** Champ unique : colle un lien (vidéo / playlist) ou tape une recherche. */
 export function SearchBox({
+  initialQuery = '',
   onStart,
   onResult,
   placeholder = 'Colle un lien YouTube ou cherche un titre…',
   autoFocus,
 }: {
+  /** Recherche lancée d'office à l'ouverture. */
+  initialQuery?: string;
   /** Recherche partie : les résultats arrivent. */
   onStart?: () => void;
   onResult: (outcome: SearchOutcome | null) => void;
   placeholder?: string;
   autoFocus?: boolean;
 }) {
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isLink = looksLikeUrl(value);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function search() {
     const q = value.trim();
     if (!q) return;
     setLoading(true);
@@ -49,6 +51,14 @@ export function SearchBox({
     }
   }
 
+  const searchAtOnce = useEffectEvent(search);
+  useEffect(() => void searchAtOnce(), []);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void search();
+  }
+
   return (
     <form className="search-box" onSubmit={submit} role="search">
       <div className="search-field">
@@ -60,7 +70,7 @@ export function SearchBox({
           autoFocus={autoFocus}
           aria-label="Lien ou recherche"
         />
-        {!value && <kbd aria-hidden>/</kbd>}
+        {!value && !autoFocus && <kbd aria-hidden>/</kbd>}
         {value && !loading && (
           <button
             type="button"

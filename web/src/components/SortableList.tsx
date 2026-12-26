@@ -24,6 +24,7 @@ export function SortableList<T>({
   onMove,
   render,
   firstFixed = false,
+  locked = false,
 }: {
   items: T[];
   getId: (item: T) => string;
@@ -31,6 +32,8 @@ export function SortableList<T>({
   render: (item: T, index: number, handle: ReactNode) => ReactNode;
   /** Le premier reste en tête : il ne se déplace pas, et rien ne passe devant lui. */
   firstFixed?: boolean;
+  /** Rien ne se déplace : la liste ne montre qu'une partie des titres. */
+  locked?: boolean;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -50,7 +53,7 @@ export function SortableList<T>({
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVerticalAxis]}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         {items.map((item, i) => (
-          <SortableItem key={ids[i]} id={ids[i]!} fixed={firstFixed && i === 0}>
+          <SortableItem key={ids[i]} id={ids[i]!} fixed={locked || (firstFixed && i === 0)}>
             {(handle) => render(item, i, handle)}
           </SortableItem>
         ))}

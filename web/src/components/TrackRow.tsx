@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatTime } from '../lib/format';
 import { prepareOnHover } from '../lib/prepare';
@@ -12,19 +12,35 @@ interface Props {
   /** Poignée, numéro : ce qui passe avant la pochette. */
   before?: ReactNode;
   /** Remplace l'auteur sous le titre. */
-  subtitle?: string;
+  subtitle?: ReactNode;
   addedBy?: { user: UserRef; title: string };
   /** Clic sur la pochette. Sans lui, la ligne ne se lance pas. */
   onPlay?: () => void;
   /** Clic ailleurs sur la ligne, si ce n'est pas la même chose. */
   onRowPlay?: () => void;
+  /** Ce que fait le clic, si ce n'est pas lancer le titre pour tout le salon. */
+  playLabel?: string;
   starting?: boolean;
+  /** Le prochain clic mettra en pause. */
+  playing?: boolean;
   /** Boutons au bout de la ligne. */
   children: ReactNode;
 }
 
 /** La ligne d'un titre, la même dans la file, les playlists, les favoris et la recherche. */
-export function TrackRow({ track, className = '', before, subtitle, addedBy, onPlay, onRowPlay, starting, children }: Props) {
+export function TrackRow({
+  track,
+  className = '',
+  before,
+  subtitle,
+  addedBy,
+  onPlay,
+  onRowPlay,
+  playLabel = `Lire ${track.title}`,
+  starting,
+  playing,
+  children,
+}: Props) {
   const image = track.thumbnail ? <img src={track.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />;
   const duration = track.duration ? formatTime(track.duration) : 'Live';
   return (
@@ -35,9 +51,11 @@ export function TrackRow({ track, className = '', before, subtitle, addedBy, onP
     >
       {before}
       {onPlay ? (
-        <button className="track-thumb" onClick={onPlay} aria-label={`Lire ${track.title}`}>
+        <button className="track-thumb" onClick={onPlay} aria-label={playing ? `Mettre ${track.title} en pause` : playLabel}>
           {image}
-          <span className="track-thumb-play">{starting ? <Spinner size={18} /> : <Play size={18} fill="currentColor" />}</span>
+          <span className="track-thumb-play">
+            {starting ? <Spinner size={18} /> : playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+          </span>
         </button>
       ) : (
         <span className="track-thumb static">{image}</span>
